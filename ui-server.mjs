@@ -1,0 +1,293 @@
+#!/usr/bin/env node
+
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const HOST = '127.0.0.1';
+const DEFAULT_PORT = 4173;
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_OUTPUT_CHARS = 200_000;
+
+const STARTER_SOURCE = `\\documentclass{article}
+
+\\begin{document}
+Hello from TeXsmith.
+\\end{document}
+`;
+
+const STATIC_FILES = new Map([
+  ['/', { file: 'index.html', type: 'text/html; charset=utf-8' }],
+  ['/app.js', { file: 'app.js', type: 'text/javascript; charset=utf-8' }],
+  ['/styles.css', { file: 'styles.css', type: 'text/css; charset=utf-8' }],
+]);
+
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+function sendFile(res, filePath, contentType) {
+  const data = readFileSync(filePath);
+  res.writeHead(200, {
+    'Content-Type': contentType,
+    'Content-Length': data.length,
+    'Cache-Control': 'no-store',
+  });
+  res.end(data);
+}
+
+function readJsonBody(req, limit = MAX_BODY_BYTES) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let tooLarge = false;
+    const chunks = [];
+
+    req.on('data', (chunk) => {
+      if (tooLarge) return;
+      size += chunk.length;
+      if (size > limit) {
+        tooLarge = true;
+        const error = new Error('Request body is too large');
+        error.statusCode = 413;
+        reject(error);
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      if (tooLarge) return;
+      try {
+        const body = Buffer.concat(chunks).toString('utf8');
+        resolve(body ? JSON.parse(body) : {});
+      } catch {
+        const error = new Error('Invalid JSON body');
+        error.statusCode = 400;
+        reject(error);
+      }
+    });
+
+    req.on('error', reject);
+  });
+}
+
+function validateSource(source) {
+  if (typeof source !== 'string') {
+    const error = new Error('source must be a string');
+    error.statusCode = 400;
+    throw error;
+  }
+  if (Buffer.byteLength(source, 'utf8') > MAX_BODY_BYTES) {
+    const error = new Error('source is too large');
+    error.statusCode = 413;
+    throw error;
+  }
+}
+
+function saveSource(projectDir, source) {
+  mkdirSync(projectDir, { recursive: true });
+  const mainFile = path.join(projectDir, 'main.tex');
+  const tempFile = path.join(projectDir, `.main.tex.tmp-${process.pid}-${Date.now()}`);
+
+  try {
+    writeFileSync(tempFile, source, 'utf8');
+    renameSync(tempFile, mainFile);
+  } catch (error) {
+    rmSync(tempFile, { force: true });
+    throw error;
+  }
+}
+
+function ensureProject(projectDir) {
+  mkdirSync(projectDir, { recursive: true });
+  const mainFile = path.join(projectDir, 'main.tex');
+  if (!existsSync(mainFile)) {
+    saveSource(projectDir, STARTER_SOURCE);
+  }
+  return mainFile;
+}
+
+function runTexbuild({ projectDir, texbuildPath, env }) {
+  return new Promise((resolve) => {
+    const startedAt = Date.now();
+    const child = spawn(process.execPath, [texbuildPath, projectDir], {
+      cwd: ROOT_DIR,
+      env,
+    });
+    let output = '';
+    let settled = false;
+
+    const append = (chunk) => {
+      output += chunk.toString('utf8');
+      if (output.length > MAX_OUTPUT_CHARS) {
+        output = output.slice(-MAX_OUTPUT_CHARS);
+      }
+    };
+
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      resolve({
+        ok,
+        output: output.trim(),
+        durationMs: Date.now() - startedAt,
+      });
+    };
+
+    child.stdout.on('data', append);
+    child.stderr.on('data', append);
+    child.on('error', (error) => {
+      append(Buffer.from(`${error.message}\n`));
+      finish(false);
+    });
+    child.on('close', (code) => finish(code === 0));
+  });
+}
+
+export function createUiServer({
+  projectDir = process.env.TEXSMITH_PROJECT_DIR || path.join(ROOT_DIR, 'projects', 'main'),
+  texbuildPath = path.join(ROOT_DIR, 'texbuild'),
+  uiDir = path.join(ROOT_DIR, 'ui'),
+  env = process.env,
+} = {}) {
+  const resolvedProjectDir = path.resolve(projectDir);
+  const resolvedTexbuildPath = path.resolve(texbuildPath);
+  const resolvedUiDir = path.resolve(uiDir);
+  const relativeProject = path.relative(ROOT_DIR, resolvedProjectDir);
+  const projectLabel = relativeProject && !relativeProject.startsWith('..') ? relativeProject : resolvedProjectDir;
+  let compiling = false;
+
+  async function handleRequest(req, res) {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const { pathname } = url;
+    const method = req.method ?? 'GET';
+
+    if (method === 'GET' && STATIC_FILES.has(pathname)) {
+      const entry = STATIC_FILES.get(pathname);
+      sendFile(res, path.join(resolvedUiDir, entry.file), entry.type);
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/favicon.ico') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    if (pathname === '/api/project' && method === 'GET') {
+      const mainFile = ensureProject(resolvedProjectDir);
+      sendJson(res, 200, {
+        project: projectLabel,
+        source: readFileSync(mainFile, 'utf8'),
+        hasPdf: existsSync(path.join(resolvedProjectDir, 'build', 'main.pdf')),
+      });
+      return;
+    }
+
+    if (pathname === '/api/project' && method === 'PUT') {
+      const body = await readJsonBody(req);
+      validateSource(body.source);
+      saveSource(resolvedProjectDir, body.source);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (pathname === '/api/compile' && method === 'POST') {
+      if (compiling) {
+        const message = 'A compile is already running.';
+        sendJson(res, 409, { ok: false, error: message, output: message });
+        return;
+      }
+
+      compiling = true;
+      try {
+        const body = await readJsonBody(req);
+        if (body.source !== undefined) {
+          validateSource(body.source);
+          saveSource(resolvedProjectDir, body.source);
+        } else {
+          ensureProject(resolvedProjectDir);
+        }
+
+        const result = await runTexbuild({
+          projectDir: resolvedProjectDir,
+          texbuildPath: resolvedTexbuildPath,
+          env,
+        });
+        sendJson(res, 200, {
+          ...result,
+          hasPdf: existsSync(path.join(resolvedProjectDir, 'build', 'main.pdf')),
+        });
+      } finally {
+        compiling = false;
+      }
+      return;
+    }
+
+    if (pathname === '/api/pdf' && method === 'GET') {
+      const pdfPath = path.join(resolvedProjectDir, 'build', 'main.pdf');
+      if (!existsSync(pdfPath)) {
+        sendJson(res, 404, { ok: false, error: 'No PDF yet. Compile first.' });
+        return;
+      }
+      sendFile(res, pdfPath, 'application/pdf');
+      return;
+    }
+
+    sendJson(res, 404, { ok: false, error: 'Not found' });
+  }
+
+  return createServer((req, res) => {
+    handleRequest(req, res).catch((error) => {
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
+      sendJson(res, error.statusCode || 500, {
+        ok: false,
+        error: error.message || 'Internal server error',
+      });
+    });
+  });
+}
+
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  const rawPort = process.env.PORT ?? String(DEFAULT_PORT);
+  const port = Number(rawPort);
+
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    console.error(`texsmith: Invalid PORT: ${rawPort}`);
+    process.exitCode = 2;
+  } else {
+    const server = createUiServer();
+    server.on('error', (error) => {
+      console.error(`texsmith: Could not start UI server: ${error.message}`);
+      process.exitCode = 1;
+    });
+    server.listen(port, HOST, () => {
+      const address = server.address();
+      const actualPort = typeof address === 'object' && address ? address.port : port;
+      console.log(`TeXsmith UI: http://${HOST}:${actualPort}`);
+      console.log('Press Ctrl+C to stop.');
+    });
+  }
+}

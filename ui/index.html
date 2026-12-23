@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TeXsmith</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">T</span>
+          <div>
+            <h1>TeXsmith</h1>
+            <p id="project-label">projects/main</p>
+          </div>
+        </div>
+        <div class="actions">
+          <span id="status" class="status" role="status" aria-live="polite">Loading...</span>
+          <button id="save-button" type="button" class="button button-secondary">Save</button>
+          <button id="compile-button" type="button" class="button button-primary">Compile</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="pane editor-pane" aria-labelledby="editor-title">
+          <div class="pane-header">
+            <h2 id="editor-title">main.tex</h2>
+            <span id="dirty-indicator" class="muted"></span>
+          </div>
+          <textarea
+            id="editor"
+            class="editor"
+            spellcheck="false"
+            autocapitalize="off"
+            autocomplete="off"
+            aria-label="LaTeX source editor"
+          ></textarea>
+        </section>
+
+        <section class="pane preview-pane" aria-labelledby="preview-title">
+          <div class="pane-header">
+            <h2 id="preview-title">PDF preview</h2>
+            <a id="open-pdf" class="link" href="/api/pdf" target="_blank" rel="noreferrer" hidden>Open PDF</a>
+          </div>
+          <div class="preview">
+            <div id="preview-empty" class="empty-state">
+              <p>No PDF yet.</p>
+              <p class="muted">Click Compile to build <code>main.tex</code>.</p>
+            </div>
+            <iframe id="pdf-frame" class="pdf-frame" title="Compiled PDF preview" hidden></iframe>
+          </div>
+        </section>
+      </main>
+
+      <section class="output-panel" aria-labelledby="output-title">
+        <div class="pane-header output-header">
+          <h2 id="output-title">Build output</h2>
+          <span id="build-meta" class="muted"></span>
+        </div>
+        <pre id="output" class="output" aria-live="polite">Ready.</pre>
+      </section>
+    </div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

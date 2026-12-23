@@ -2,7 +2,7 @@
 
 **Offline LaTeX compilation, built for AI-assisted authoring.**
 
-TeXsmith is a local-first LaTeX toolchain. Phase 1 is `texbuild`, a small CLI that compiles a project with TeX Live and `latexmk` without Overleaf, a browser, or a hosted service.
+TeXsmith is a local-first LaTeX toolchain. It provides `texbuild`, a small CLI that compiles a project with TeX Live and `latexmk`, plus a small local-only editor UI. Nothing is hosted or exposed externally.
 
 ## Requirements
 
@@ -20,16 +20,16 @@ After installation, compiling works offline.
 ## Usage
 
 ```bash
-./texbuild projects/demo
-./texbuild projects/demo --open
-./texbuild projects/demo --clean
+./texbuild projects/main
+./texbuild projects/main --open
+./texbuild projects/main --clean
 ./texbuild --help
 ```
 
 Each project is a directory containing `main.tex`. Output goes to `build/`:
 
 ```text
-projects/demo/
+projects/main/
   main.tex
   build/
     main.pdf
@@ -43,6 +43,24 @@ Options:
 - `-h`, `--help` shows usage.
 
 Run `npm link` once if you want `texbuild` available globally.
+
+## Local UI
+
+Start the local-only editor:
+
+```bash
+npm run ui
+```
+
+Open `http://127.0.0.1:4173`. The server binds to `127.0.0.1` only; it is not hosted or reachable from other machines. The UI edits `projects/main/main.tex` and previews `projects/main/build/main.pdf`.
+
+Controls:
+
+- `Save` or `Ctrl/Cmd+S` saves `main.tex`.
+- `Compile` or `Ctrl/Cmd+Enter` saves and compiles, then refreshes the PDF preview.
+- `Tab` inserts two spaces in the editor.
+
+`projects/` is ignored by git so local papers and demos stay out of the repository. Set `PORT=5000 npm run ui` to use a different local port.
 
 ## Safety
 

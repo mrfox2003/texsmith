@@ -1,4 +1,4 @@
-projects/*/build/
+projects/
 node_modules/
 *.aux
 *.fdb_latexmk
