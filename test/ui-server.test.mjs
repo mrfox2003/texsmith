@@ -68,6 +68,29 @@ test('serves the local UI', async (t) => {
   assert.match(await response.text(), /TeXsmith/);
 });
 
+test('serves PDF.js vendor modules locally', async (t) => {
+  const { projectDir, env } = createFixture(t);
+  const baseUrl = await startServer(t, { projectDir, env });
+
+  for (const pathname of ['/vendor/pdf.mjs', '/vendor/pdf.worker.mjs']) {
+    const response = await fetch(`${baseUrl}${pathname}`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /text\/javascript/);
+    assert.ok((await response.text()).length > 1000);
+  }
+});
+
+test('reports a missing PDF.js dependency', async (t) => {
+  const { projectDir, env } = createFixture(t);
+  const emptyPdfjsDir = mkdtempSync(path.join(tmpdir(), 'texsmith-empty-pdfjs-'));
+  t.after(() => rmSync(emptyPdfjsDir, { recursive: true, force: true }));
+  const baseUrl = await startServer(t, { projectDir, env, pdfjsDir: emptyPdfjsDir });
+
+  const response = await fetch(`${baseUrl}/vendor/pdf.mjs`);
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /npm install/);
+});
+
 test('loads and creates main.tex', async (t) => {
   const { projectDir, env } = createFixture(t);
   const baseUrl = await startServer(t, { projectDir, env });

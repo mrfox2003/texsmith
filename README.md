@@ -9,6 +9,8 @@ TeXsmith is a local-first LaTeX toolchain. It provides `texbuild`, a small CLI t
 - Node.js 20+
 - TeX Live with `latexmk` and pdfLaTeX
 
+Run `npm install` once to install the local PDF.js preview dependency.
+
 Install TeX Live once on Ubuntu/Debian:
 
 ```bash
@@ -49,6 +51,7 @@ Run `npm link` once if you want `texbuild` available globally.
 Start the local-only editor:
 
 ```bash
+npm install
 npm run ui
 ```
 
@@ -56,9 +59,12 @@ Open `http://127.0.0.1:4173`. The server binds to `127.0.0.1` only; it is not ho
 
 Controls:
 
-- `Save PDF` or `Ctrl/Cmd+S` saves and compiles `main.tex`, then opens a native Save dialog in Chrome/Edge (or downloads `main.pdf` in other browsers).
-- `Compile` or `Ctrl/Cmd+Enter` saves and compiles, then refreshes the PDF preview.
+- `Recompile` in the PDF toolbar or `Ctrl/Cmd+Enter` saves and compiles `main.tex`, then refreshes the PDF preview.
+- `Save PDF`, the download icon in the PDF toolbar, or `Ctrl/Cmd+S` saves and compiles `main.tex`, then opens a native Save dialog in Chrome/Edge (or downloads `main.pdf` in other browsers).
+- The page arrows and counter navigate the rendered PDF; the minus and plus buttons adjust preview zoom.
 - `Tab` inserts two spaces in the editor.
+
+PDF rendering uses PDF.js served locally from `node_modules/pdfjs-dist`; the UI does not load scripts from a CDN.
 
 `projects/` is ignored by git so local papers and demos stay out of the repository. Set `PORT=5000 npm run ui` to use a different local port.
 

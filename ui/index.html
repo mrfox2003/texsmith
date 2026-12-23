@@ -19,7 +19,6 @@
         <div class="actions">
           <span id="status" class="status" role="status" aria-live="polite">Loading...</span>
           <button id="save-button" type="button" class="button button-secondary" title="Compile and save main.pdf">Save PDF</button>
-          <button id="compile-button" type="button" class="button button-primary">Compile</button>
         </div>
       </header>
 
@@ -39,17 +38,56 @@
           ></textarea>
         </section>
 
-        <section class="pane preview-pane" aria-labelledby="preview-title">
-          <div class="pane-header">
-            <h2 id="preview-title">PDF preview</h2>
-            <a id="open-pdf" class="link" href="/api/pdf" target="_blank" rel="noreferrer" hidden>Open PDF</a>
+        <section class="pane preview-pane" aria-label="PDF preview">
+          <div class="pdf-toolbar" role="toolbar" aria-label="PDF controls">
+            <button id="compile-button" class="recompile-button" type="button">
+              Recompile
+              <svg class="recompile-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            <button id="download-pdf-button" class="toolbar-icon-button" type="button" title="Save PDF" aria-label="Save PDF">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12" />
+                <path d="m7 10 5 5 5-5" />
+                <path d="M5 21h14" />
+              </svg>
+            </button>
+            <div class="toolbar-spacer"></div>
+            <div class="pdf-control-group" aria-label="Page navigation">
+              <button id="prev-page" class="toolbar-icon-button" type="button" title="Previous page" aria-label="Previous page" disabled>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 15 6-6 6 6" />
+                </svg>
+              </button>
+              <button id="next-page" class="toolbar-icon-button" type="button" title="Next page" aria-label="Next page" disabled>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              <span id="page-indicator" class="pdf-counter" aria-live="polite">1 / 1</span>
+            </div>
+            <div class="pdf-control-group" aria-label="Zoom controls">
+              <button id="zoom-out" class="toolbar-icon-button" type="button" title="Zoom out" aria-label="Zoom out" disabled>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12h14" />
+                </svg>
+              </button>
+              <button id="zoom-in" class="toolbar-icon-button" type="button" title="Zoom in" aria-label="Zoom in" disabled>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 5v14" />
+                  <path d="M5 12h14" />
+                </svg>
+              </button>
+              <span id="zoom-indicator" class="pdf-zoom" aria-live="polite">100%</span>
+            </div>
           </div>
           <div class="preview">
             <div id="preview-empty" class="empty-state">
               <p>No PDF yet.</p>
-              <p class="muted">Click Compile to build <code>main.tex</code>.</p>
+              <p class="muted">Click Recompile to build <code>main.tex</code>.</p>
             </div>
-            <iframe id="pdf-frame" class="pdf-frame" title="Compiled PDF preview" hidden></iframe>
+            <div id="pdf-pages" class="pdf-pages" role="document" aria-label="Compiled PDF" hidden></div>
           </div>
         </section>
       </main>

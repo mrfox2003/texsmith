@@ -18,6 +18,7 @@ const HOST = '127.0.0.1';
 const DEFAULT_PORT = 4173;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_OUTPUT_CHARS = 200_000;
+const PDFJS_DIR = path.join(ROOT_DIR, 'node_modules', 'pdfjs-dist', 'build');
 
 const STARTER_SOURCE = `\\documentclass{article}
 
@@ -30,6 +31,11 @@ const STATIC_FILES = new Map([
   ['/', { file: 'index.html', type: 'text/html; charset=utf-8' }],
   ['/app.js', { file: 'app.js', type: 'text/javascript; charset=utf-8' }],
   ['/styles.css', { file: 'styles.css', type: 'text/css; charset=utf-8' }],
+]);
+
+const VENDOR_FILES = new Map([
+  ['/vendor/pdf.mjs', { file: 'pdf.mjs', type: 'text/javascript; charset=utf-8' }],
+  ['/vendor/pdf.worker.mjs', { file: 'pdf.worker.mjs', type: 'text/javascript; charset=utf-8' }],
 ]);
 
 function sendJson(res, statusCode, payload) {
@@ -165,11 +171,13 @@ export function createUiServer({
   projectDir = process.env.TEXSMITH_PROJECT_DIR || path.join(ROOT_DIR, 'projects', 'main'),
   texbuildPath = path.join(ROOT_DIR, 'texbuild'),
   uiDir = path.join(ROOT_DIR, 'ui'),
+  pdfjsDir = PDFJS_DIR,
   env = process.env,
 } = {}) {
   const resolvedProjectDir = path.resolve(projectDir);
   const resolvedTexbuildPath = path.resolve(texbuildPath);
   const resolvedUiDir = path.resolve(uiDir);
+  const resolvedPdfjsDir = path.resolve(pdfjsDir);
   const relativeProject = path.relative(ROOT_DIR, resolvedProjectDir);
   const projectLabel = relativeProject && !relativeProject.startsWith('..') ? relativeProject : resolvedProjectDir;
   let compiling = false;
@@ -178,6 +186,17 @@ export function createUiServer({
     const url = new URL(req.url ?? '/', 'http://localhost');
     const { pathname } = url;
     const method = req.method ?? 'GET';
+
+    if (method === 'GET' && VENDOR_FILES.has(pathname)) {
+      const entry = VENDOR_FILES.get(pathname);
+      const filePath = path.join(resolvedPdfjsDir, entry.file);
+      if (!existsSync(filePath)) {
+        sendJson(res, 503, { ok: false, error: 'PDF.js is not installed. Run npm install.' });
+        return;
+      }
+      sendFile(res, filePath, entry.type);
+      return;
+    }
 
     if (method === 'GET' && STATIC_FILES.has(pathname)) {
       const entry = STATIC_FILES.get(pathname);
