@@ -56,7 +56,7 @@ Open `http://127.0.0.1:4173`. The server binds to `127.0.0.1` only; it is not ho
 
 Controls:
 
-- `Save` or `Ctrl/Cmd+S` saves `main.tex`.
+- `Save PDF` or `Ctrl/Cmd+S` saves and compiles `main.tex`, then opens a native Save dialog in Chrome/Edge (or downloads `main.pdf` in other browsers).
 - `Compile` or `Ctrl/Cmd+Enter` saves and compiles, then refreshes the PDF preview.
 - `Tab` inserts two spaces in the editor.
 

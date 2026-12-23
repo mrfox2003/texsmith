@@ -42,12 +42,13 @@ function sendJson(res, statusCode, payload) {
   res.end(body);
 }
 
-function sendFile(res, filePath, contentType) {
+function sendFile(res, filePath, contentType, headers = {}) {
   const data = readFileSync(filePath);
   res.writeHead(200, {
     'Content-Type': contentType,
     'Content-Length': data.length,
     'Cache-Control': 'no-store',
+    ...headers,
   });
   res.end(data);
 }
@@ -246,7 +247,10 @@ export function createUiServer({
         sendJson(res, 404, { ok: false, error: 'No PDF yet. Compile first.' });
         return;
       }
-      sendFile(res, pdfPath, 'application/pdf');
+      const download = url.searchParams.get('download') === '1';
+      sendFile(res, pdfPath, 'application/pdf', download
+        ? { 'Content-Disposition': 'attachment; filename="main.pdf"' }
+        : {});
       return;
     }
 

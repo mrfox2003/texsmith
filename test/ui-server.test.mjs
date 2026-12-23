@@ -117,6 +117,10 @@ test('compiles and serves the PDF', async (t) => {
   assert.equal(pdf.status, 200);
   assert.equal(pdf.headers.get('content-type'), 'application/pdf');
   assert.match(await pdf.text(), /%PDF-1\.4 fake/);
+
+  const download = await fetch(`${baseUrl}/api/pdf?download=1`);
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('content-disposition'), 'attachment; filename="main.pdf"');
 });
 
 test('returns compiler output on failure', async (t) => {
