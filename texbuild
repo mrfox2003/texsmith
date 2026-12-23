@@ -1,0 +1,192 @@
+#!/usr/bin/env node
+
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import path from 'node:path';
+
+const BUILD_DIR = 'build';
+const MAIN_FILE = 'main.tex';
+const INSTALL_COMMAND =
+  'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-pictures latexmk';
+
+const USAGE = `TeXsmith - offline LaTeX compiler
+
+Usage:
+  texbuild [project-dir] [options]
+
+Options:
+  --open        Open the compiled PDF after a successful build
+  --clean       Remove the build directory and exit
+  -h, --help    Show this help
+
+Defaults:
+  project-dir   current directory
+  entry file    main.tex
+  output        <project-dir>/build/main.pdf`;
+
+function parseArgs(argv) {
+  const options = { projectDir: '.', open: false, clean: false, help: false };
+  let projectSet = false;
+
+  for (const arg of argv) {
+    if (arg === '--open') {
+      options.open = true;
+    } else if (arg === '--clean') {
+      options.clean = true;
+    } else if (arg === '-h' || arg === '--help') {
+      options.help = true;
+    } else if (arg.startsWith('-')) {
+      throw new Error(`Unknown option: ${arg}`);
+    } else if (projectSet) {
+      throw new Error(`Unexpected argument: ${arg}`);
+    } else {
+      options.projectDir = arg;
+      projectSet = true;
+    }
+  }
+
+  return options;
+}
+
+function resolveProjectDir(projectDir) {
+  const root = path.resolve(projectDir);
+  if (!existsSync(root) || !statSync(root).isDirectory()) {
+    throw new Error(`Project directory not found: ${projectDir}`);
+  }
+  return root;
+}
+
+function projectPaths(root) {
+  const buildDir = path.join(root, BUILD_DIR);
+  return {
+    root,
+    mainFile: path.join(root, MAIN_FILE),
+    buildDir,
+    pdfPath: path.join(buildDir, 'main.pdf'),
+    logPath: path.join(buildDir, 'main.log'),
+  };
+}
+
+function latexmkArgs() {
+  return [
+    '-pdf',
+    '-pdflatex=pdflatex -no-shell-escape %O %S',
+    '-interaction=nonstopmode',
+    '-halt-on-error',
+    '-file-line-error',
+    '-outdir=build',
+    MAIN_FILE,
+  ];
+}
+
+function displayPath(file) {
+  return path.relative(process.cwd(), file) || '.';
+}
+
+function openPdf(pdfPath) {
+  let command = 'xdg-open';
+  let args = [pdfPath];
+
+  if (process.platform === 'darwin') {
+    command = 'open';
+  } else if (process.platform === 'win32') {
+    command = 'cmd';
+    args = ['/c', 'start', '', pdfPath];
+  }
+
+  const child = spawn(command, args, { detached: true, stdio: 'ignore' });
+  child.on('error', () => {
+    console.error(`texbuild: Could not open PDF. Open it manually: ${displayPath(pdfPath)}`);
+  });
+  child.unref();
+}
+
+function runLatexmk(project) {
+  try {
+    mkdirSync(project.buildDir, { recursive: true });
+  } catch (error) {
+    console.error(`texbuild: Could not create build directory: ${error.message}`);
+    return 2;
+  }
+
+  const result = spawnSync('latexmk', latexmkArgs(), {
+    cwd: project.root,
+    stdio: 'inherit',
+    env: { ...process.env, shell_escape: 'f' },
+  });
+
+  if (result.error) {
+    if (result.error.code === 'ENOENT') {
+      console.error('texbuild: latexmk not found.');
+      console.error(`Install TeX Live:\n  ${INSTALL_COMMAND}`);
+      return 2;
+    }
+    console.error(`texbuild: Failed to run latexmk: ${result.error.message}`);
+    return 2;
+  }
+
+  if (result.status !== 0) {
+    console.error(`\ntexbuild: Build failed (exit ${result.status ?? 'unknown'}).`);
+    console.error(`Log: ${displayPath(project.logPath)}`);
+    return result.status || 1;
+  }
+
+  if (!existsSync(project.pdfPath)) {
+    console.error(`texbuild: latexmk succeeded but no PDF was created at ${displayPath(project.pdfPath)}`);
+    return 1;
+  }
+
+  console.log(`PDF: ${displayPath(project.pdfPath)}`);
+  console.log(`Log: ${displayPath(project.logPath)}`);
+  return 0;
+}
+
+function main(argv) {
+  let options;
+  try {
+    options = parseArgs(argv);
+  } catch (error) {
+    console.error(`texbuild: ${error.message}\n\n${USAGE}`);
+    return 2;
+  }
+
+  if (options.help) {
+    console.log(USAGE);
+    return 0;
+  }
+
+  let root;
+  try {
+    root = resolveProjectDir(options.projectDir);
+  } catch (error) {
+    console.error(`texbuild: ${error.message}`);
+    return 2;
+  }
+
+  const project = projectPaths(root);
+
+  if (options.clean) {
+    try {
+      rmSync(project.buildDir, { recursive: true, force: true });
+    } catch (error) {
+      console.error(`texbuild: Could not clean build directory: ${error.message}`);
+      return 2;
+    }
+    console.log(`Cleaned: ${displayPath(project.buildDir)}`);
+    return 0;
+  }
+
+  const mainStat = existsSync(project.mainFile) ? statSync(project.mainFile) : null;
+  if (!mainStat?.isFile()) {
+    console.error(`texbuild: ${MAIN_FILE} not found in ${displayPath(root)}`);
+    return 2;
+  }
+
+  const status = runLatexmk(project);
+  if (status === 0 && options.open) {
+    openPdf(project.pdfPath);
+  }
+  return status;
+}
+
+process.exitCode = main(process.argv.slice(2));

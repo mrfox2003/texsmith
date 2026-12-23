@@ -1,0 +1,16 @@
+{
+  "name": "texsmith",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offline LaTeX compilation, built for AI-assisted authoring.",
+  "type": "module",
+  "bin": {
+    "texbuild": "./texbuild"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

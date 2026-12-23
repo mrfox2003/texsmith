@@ -1,0 +1,9 @@
+projects/*/build/
+node_modules/
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc

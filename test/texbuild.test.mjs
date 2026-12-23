@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+
+const CLI = fileURLToPath(new URL('../texbuild', import.meta.url));
+
+function createProject(t) {
+  const root = mkdtempSync(path.join(tmpdir(), 'texsmith-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const projectDir = path.join(root, 'demo');
+  const binDir = path.join(root, 'bin');
+  const argsFile = path.join(root, 'latexmk-args.txt');
+  mkdirSync(projectDir, { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+
+  writeFileSync(
+    path.join(projectDir, 'main.tex'),
+    '\\documentclass{article}\n\\begin{document}\nHello\n\\end{document}\n',
+  );
+
+  writeFileSync(
+    path.join(binDir, 'latexmk'),
+    `#!/bin/sh
+printf '%s\\n' "$@" > "$FAKE_LATEXMK_ARGS"
+mkdir -p build
+if [ "\${FAKE_LATEXMK_FAIL:-0}" = "1" ]; then
+  echo "! Undefined control sequence." >&2
+  exit 1
+fi
+printf '%%PDF-1.4 fake\\n' > build/main.pdf
+exit 0
+`,
+  );
+  chmodSync(path.join(binDir, 'latexmk'), 0o755);
+
+  const env = {
+    ...process.env,
+    PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`,
+    FAKE_LATEXMK_ARGS: argsFile,
+  };
+
+  return { projectDir, argsFile, env };
+}
+
+function runCli(args, { cwd = process.cwd(), env = process.env } = {}) {
+  return spawnSync(process.execPath, [CLI, ...args], {
+    cwd,
+    env,
+    encoding: 'utf8',
+  });
+}
+
+test('shows help', () => {
+  const result = runCli(['--help']);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /Usage:/);
+  assert.match(result.stdout, /--open/);
+  assert.match(result.stdout, /--clean/);
+});
+
+test('compiles a project with safe latexmk options', (t) => {
+  const { projectDir, argsFile, env } = createProject(t);
+  const result = runCli([projectDir], { env });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /PDF:/);
+  assert.equal(existsSync(path.join(projectDir, 'build', 'main.pdf')), true);
+
+  const args = readFileSync(argsFile, 'utf8').trim().split('\n');
+  assert.deepEqual(args, [
+    '-pdf',
+    '-pdflatex=pdflatex -no-shell-escape %O %S',
+    '-interaction=nonstopmode',
+    '-halt-on-error',
+    '-file-line-error',
+    '-outdir=build',
+    'main.tex',
+  ]);
+});
+
+test('reports a failed build and log path', (t) => {
+  const { projectDir, env } = createProject(t);
+  const result = runCli([projectDir], { env: { ...env, FAKE_LATEXMK_FAIL: '1' } });
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Build failed/);
+  assert.match(result.stderr, /main\.log/);
+});
+
+test('cleans the build directory', (t) => {
+  const { projectDir, env } = createProject(t);
+  const buildDir = path.join(projectDir, 'build');
+  mkdirSync(buildDir, { recursive: true });
+  writeFileSync(path.join(buildDir, 'main.pdf'), 'fake');
+
+  const result = runCli([projectDir, '--clean'], { env });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(buildDir), false);
+  assert.match(result.stdout, /Cleaned:/);
+});
+
+test('requires main.tex', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'texsmith-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const result = runCli([root]);
+
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /main\.tex not found/);
+});
+
+test('shows the TeX Live install hint when latexmk is missing', (t) => {
+  const { projectDir } = createProject(t);
+  const emptyBin = path.join(path.dirname(projectDir), 'empty-bin');
+  mkdirSync(emptyBin);
+
+  const result = runCli([projectDir], {
+    env: { ...process.env, PATH: emptyBin },
+  });
+
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /latexmk not found/);
+  assert.match(result.stderr, /texlive-latex-base/);
+});
+
+test('rejects unknown options', () => {
+  const result = runCli(['--bogus']);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /Unknown option/);
+});
