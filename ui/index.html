@@ -11,9 +11,9 @@
       <header class="topbar">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">T</span>
-          <div>
+          <div class="brand-copy">
             <h1>TeXsmith</h1>
-            <p id="project-label">projects/main</p>
+            <span id="project-path" class="project-path" title="Current project">Loading...</span>
           </div>
         </div>
         <div class="actions">
@@ -23,6 +23,13 @@
       </header>
 
       <main class="workspace">
+        <aside class="sidebar" aria-label="Projects">
+          <div class="pane-header sidebar-header">
+            <h2>Projects</h2>
+          </div>
+          <nav id="project-tree" class="project-tree" aria-label="Project files"></nav>
+        </aside>
+
         <section class="pane editor-pane" aria-labelledby="editor-title">
           <div class="pane-header">
             <h2 id="editor-title">main.tex</h2>
@@ -100,6 +107,18 @@
         <pre id="output" class="output" aria-live="polite">Ready.</pre>
       </section>
     </div>
+
+    <dialog id="unsaved-dialog" class="dialog" aria-labelledby="unsaved-title">
+      <div class="dialog-card">
+        <h2 id="unsaved-title">Unsaved changes</h2>
+        <p id="unsaved-message"></p>
+        <div class="dialog-actions">
+          <button id="cancel-switch" class="button button-secondary" type="button">Cancel</button>
+          <button id="discard-switch" class="button button-danger" type="button">Discard &amp; Switch</button>
+          <button id="save-switch" class="button button-primary" type="button">Save &amp; Switch</button>
+        </div>
+      </div>
+    </dialog>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

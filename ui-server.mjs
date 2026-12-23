@@ -4,7 +4,9 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -19,6 +21,12 @@ const DEFAULT_PORT = 4173;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_OUTPUT_CHARS = 200_000;
 const PDFJS_DIR = path.join(ROOT_DIR, 'node_modules', 'pdfjs-dist', 'build');
+
+function defaultProjectsDir() {
+  if (process.env.TEXSMITH_PROJECTS_DIR) return process.env.TEXSMITH_PROJECTS_DIR;
+  if (process.env.TEXSMITH_PROJECT_DIR) return path.dirname(path.resolve(process.env.TEXSMITH_PROJECT_DIR));
+  return path.join(ROOT_DIR, 'projects');
+}
 
 const STARTER_SOURCE = `\\documentclass{article}
 
@@ -107,18 +115,67 @@ function validateSource(source) {
   }
 }
 
-function saveSource(projectDir, source) {
+function saveSource(projectDir, source, fileName = 'main.tex') {
   mkdirSync(projectDir, { recursive: true });
-  const mainFile = path.join(projectDir, 'main.tex');
-  const tempFile = path.join(projectDir, `.main.tex.tmp-${process.pid}-${Date.now()}`);
+  const targetFile = path.join(projectDir, fileName);
+  const tempFile = path.join(projectDir, `.${fileName}.tmp-${process.pid}-${Date.now()}`);
 
   try {
     writeFileSync(tempFile, source, 'utf8');
-    renameSync(tempFile, mainFile);
+    renameSync(tempFile, targetFile);
   } catch (error) {
     rmSync(tempFile, { force: true });
     throw error;
   }
+}
+
+function resolveFile(projectDir, fileName) {
+  const name = fileName === null || fileName === undefined || fileName === '' ? 'main.tex' : fileName;
+  if (
+    typeof name !== 'string' ||
+    name.trim() !== name ||
+    name === '.' ||
+    name === '..' ||
+    name.startsWith('.') ||
+    name.includes('\0') ||
+    /[\\/]/.test(name) ||
+    !name.endsWith('.tex')
+  ) {
+    const error = new Error('Invalid file name');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const dir = path.resolve(projectDir);
+  const filePath = path.resolve(dir, name);
+  if (path.dirname(filePath) !== dir) {
+    const error = new Error('Invalid file name');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  return { name, path: filePath };
+}
+
+function isRegularFile(filePath) {
+  try {
+    return lstatSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function listTexFiles(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && !entry.name.startsWith('.') && entry.name.endsWith('.tex'))
+    .map((entry) => entry.name)
+    .sort((a, b) => {
+      if (a === b) return 0;
+      if (a === 'main.tex') return -1;
+      if (b === 'main.tex') return 1;
+      return a.localeCompare(b);
+    });
 }
 
 function ensureProject(projectDir) {
@@ -168,19 +225,73 @@ function runTexbuild({ projectDir, texbuildPath, env }) {
 }
 
 export function createUiServer({
-  projectDir = process.env.TEXSMITH_PROJECT_DIR || path.join(ROOT_DIR, 'projects', 'main'),
+  projectsDir = defaultProjectsDir(),
+  projectDir = process.env.TEXSMITH_PROJECT_DIR || path.join(projectsDir, 'main'),
   texbuildPath = path.join(ROOT_DIR, 'texbuild'),
   uiDir = path.join(ROOT_DIR, 'ui'),
   pdfjsDir = PDFJS_DIR,
   env = process.env,
 } = {}) {
+  const resolvedProjectsDir = path.resolve(projectsDir);
   const resolvedProjectDir = path.resolve(projectDir);
   const resolvedTexbuildPath = path.resolve(texbuildPath);
   const resolvedUiDir = path.resolve(uiDir);
   const resolvedPdfjsDir = path.resolve(pdfjsDir);
-  const relativeProject = path.relative(ROOT_DIR, resolvedProjectDir);
-  const projectLabel = relativeProject && !relativeProject.startsWith('..') ? relativeProject : resolvedProjectDir;
+  const defaultProjectName = path.basename(resolvedProjectDir);
   let compiling = false;
+
+  function projectLabel(dir) {
+    const relative = path.relative(ROOT_DIR, dir);
+    return relative && !relative.startsWith('..') ? relative : dir;
+  }
+
+  function resolveProject(projectName) {
+    if (projectName === null || projectName === undefined || projectName === '') {
+      return { name: defaultProjectName, dir: resolvedProjectDir };
+    }
+
+    if (
+      typeof projectName !== 'string' ||
+      projectName.trim() !== projectName ||
+      projectName === '.' ||
+      projectName === '..' ||
+      projectName.startsWith('.') ||
+      projectName.includes('\0') ||
+      /[\\/]/.test(projectName)
+    ) {
+      const error = new Error('Invalid project name');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const dir = path.resolve(resolvedProjectsDir, projectName);
+    if (path.dirname(dir) !== resolvedProjectsDir) {
+      const error = new Error('Invalid project name');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    return { name: projectName, dir };
+  }
+
+  function listProjects() {
+    mkdirSync(resolvedProjectsDir, { recursive: true });
+    if (path.dirname(resolvedProjectDir) === resolvedProjectsDir) {
+      ensureProject(resolvedProjectDir);
+    }
+
+    return readdirSync(resolvedProjectsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+      .map((entry) => {
+        const dir = path.join(resolvedProjectsDir, entry.name);
+        return {
+          name: entry.name,
+          label: projectLabel(dir),
+          files: listTexFiles(dir),
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
 
   async function handleRequest(req, res) {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -210,21 +321,40 @@ export function createUiServer({
       return;
     }
 
-    if (pathname === '/api/project' && method === 'GET') {
-      const mainFile = ensureProject(resolvedProjectDir);
+    if (pathname === '/api/projects' && method === 'GET') {
       sendJson(res, 200, {
-        project: projectLabel,
-        source: readFileSync(mainFile, 'utf8'),
-        hasPdf: existsSync(path.join(resolvedProjectDir, 'build', 'main.pdf')),
+        projects: listProjects(),
+        defaultProject: defaultProjectName,
+      });
+      return;
+    }
+
+    if (pathname === '/api/project' && method === 'GET') {
+      const project = resolveProject(url.searchParams.get('project'));
+      let file = resolveFile(project.dir, url.searchParams.get('file'));
+      if (file.name === 'main.tex') {
+        file = { name: 'main.tex', path: ensureProject(project.dir) };
+      } else if (!isRegularFile(file.path)) {
+        sendJson(res, 404, { ok: false, error: `File not found: ${file.name}` });
+        return;
+      }
+      sendJson(res, 200, {
+        name: project.name,
+        label: projectLabel(project.dir),
+        file: file.name,
+        source: readFileSync(file.path, 'utf8'),
+        hasPdf: existsSync(path.join(project.dir, 'build', 'main.pdf')),
       });
       return;
     }
 
     if (pathname === '/api/project' && method === 'PUT') {
+      const project = resolveProject(url.searchParams.get('project'));
+      const file = resolveFile(project.dir, url.searchParams.get('file'));
       const body = await readJsonBody(req);
       validateSource(body.source);
-      saveSource(resolvedProjectDir, body.source);
-      sendJson(res, 200, { ok: true });
+      saveSource(project.dir, body.source, file.name);
+      sendJson(res, 200, { ok: true, name: project.name, file: file.name });
       return;
     }
 
@@ -238,21 +368,24 @@ export function createUiServer({
       compiling = true;
       try {
         const body = await readJsonBody(req);
+        const project = resolveProject(body.project);
+        const file = resolveFile(project.dir, body.file);
         if (body.source !== undefined) {
           validateSource(body.source);
-          saveSource(resolvedProjectDir, body.source);
-        } else {
-          ensureProject(resolvedProjectDir);
+          saveSource(project.dir, body.source, file.name);
         }
+        ensureProject(project.dir);
 
         const result = await runTexbuild({
-          projectDir: resolvedProjectDir,
+          projectDir: project.dir,
           texbuildPath: resolvedTexbuildPath,
           env,
         });
         sendJson(res, 200, {
           ...result,
-          hasPdf: existsSync(path.join(resolvedProjectDir, 'build', 'main.pdf')),
+          name: project.name,
+          file: file.name,
+          hasPdf: existsSync(path.join(project.dir, 'build', 'main.pdf')),
         });
       } finally {
         compiling = false;
@@ -261,7 +394,8 @@ export function createUiServer({
     }
 
     if (pathname === '/api/pdf' && method === 'GET') {
-      const pdfPath = path.join(resolvedProjectDir, 'build', 'main.pdf');
+      const project = resolveProject(url.searchParams.get('project'));
+      const pdfPath = path.join(project.dir, 'build', 'main.pdf');
       if (!existsSync(pdfPath)) {
         sendJson(res, 404, { ok: false, error: 'No PDF yet. Compile first.' });
         return;

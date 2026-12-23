@@ -14,7 +14,14 @@ const prevPageButton = document.querySelector('#prev-page');
 const nextPageButton = document.querySelector('#next-page');
 const zoomOutButton = document.querySelector('#zoom-out');
 const zoomInButton = document.querySelector('#zoom-in');
-const projectLabel = document.querySelector('#project-label');
+const editorTitle = document.querySelector('#editor-title');
+const projectPath = document.querySelector('#project-path');
+const projectTree = document.querySelector('#project-tree');
+const unsavedDialog = document.querySelector('#unsaved-dialog');
+const unsavedMessage = document.querySelector('#unsaved-message');
+const saveSwitchButton = document.querySelector('#save-switch');
+const discardSwitchButton = document.querySelector('#discard-switch');
+const cancelSwitchButton = document.querySelector('#cancel-switch');
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2.5;
@@ -23,6 +30,12 @@ const ZOOM_STEP = 0.1;
 let dirty = false;
 let saving = false;
 let compiling = false;
+let dialogBusy = false;
+let projects = [];
+const expandedProjects = new Set();
+let currentProject = '';
+let currentFile = 'main.tex';
+let pendingTarget = null;
 let pdfjsPromise = null;
 let pdfLoadingTask = null;
 let pdfDocument = null;
@@ -53,6 +66,15 @@ function setBusy(isBusy) {
   saveButton.disabled = isBusy;
   downloadPdfButton.disabled = isBusy;
   compileButton.disabled = isBusy;
+  projectTree.classList.toggle('is-busy', isBusy);
+  projectTree.inert = isBusy;
+}
+
+function setDialogBusy(isBusy) {
+  dialogBusy = isBusy;
+  saveSwitchButton.disabled = isBusy;
+  discardSwitchButton.disabled = isBusy;
+  cancelSwitchButton.disabled = isBusy;
 }
 
 function getPdfjs() {
@@ -185,7 +207,9 @@ async function loadPdf({ fitWidth = false } = {}) {
     const hadDocument = Boolean(pdfDocument);
     showPdf(true);
 
-    const loadingTask = pdfjsLib.getDocument({ url: `/api/pdf?t=${Date.now()}` });
+    const loadingTask = pdfjsLib.getDocument({
+      url: `/api/pdf?project=${encodeURIComponent(currentProject)}&t=${Date.now()}`,
+    });
     pdfLoadingTask = loadingTask;
     const nextDocument = await loadingTask.promise;
     pdfDocument = nextDocument;
@@ -243,28 +267,185 @@ async function request(url, options) {
   return data;
 }
 
-async function loadProject() {
+function compareFiles(a, b) {
+  if (a === b) return 0;
+  if (a === 'main.tex') return -1;
+  if (b === 'main.tex') return 1;
+  return a.localeCompare(b);
+}
+
+function renderTree() {
+  projectTree.replaceChildren(
+    ...projects.map((project) => {
+      const expanded = expandedProjects.has(project.name);
+      const projectRow = document.createElement('div');
+      projectRow.className = 'tree-project';
+
+      const projectButton = document.createElement('button');
+      projectButton.type = 'button';
+      projectButton.className = 'tree-project-button';
+      projectButton.dataset.project = project.name;
+      projectButton.setAttribute('aria-expanded', String(expanded));
+      projectButton.title = project.label || project.name;
+      if (project.name === currentProject) projectButton.classList.add('is-active');
+      projectButton.innerHTML = '<svg class="tree-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>';
+
+      const projectName = document.createElement('span');
+      projectName.className = 'tree-project-name';
+      projectName.textContent = project.name;
+      projectButton.appendChild(projectName);
+      projectRow.appendChild(projectButton);
+
+      const files = document.createElement('div');
+      files.className = 'tree-files';
+      files.hidden = !expanded;
+
+      if (expanded && project.files.length === 0) {
+        const empty = document.createElement('span');
+        empty.className = 'tree-empty';
+        empty.textContent = 'No .tex files';
+        files.appendChild(empty);
+      }
+
+      for (const file of project.files) {
+        const fileButton = document.createElement('button');
+        fileButton.type = 'button';
+        fileButton.className = 'tree-file';
+        fileButton.dataset.project = project.name;
+        fileButton.dataset.file = file;
+        fileButton.textContent = file;
+        if (project.name === currentProject && file === currentFile) {
+          fileButton.classList.add('is-active');
+          fileButton.setAttribute('aria-current', 'true');
+        }
+        files.appendChild(fileButton);
+      }
+
+      projectRow.appendChild(files);
+      return projectRow;
+    }),
+  );
+}
+
+function setActiveDocument(data) {
+  currentProject = data.name;
+  currentFile = data.file || 'main.tex';
+  const label = data.label || data.name;
+  projectPath.textContent = label;
+  projectPath.title = label;
+  editorTitle.textContent = currentFile;
+  expandedProjects.add(currentProject);
+
+  let project = projects.find((item) => item.name === currentProject);
+  if (!project) {
+    project = { name: currentProject, label, files: [] };
+    projects.push(project);
+    projects.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  if (!project.files.includes(currentFile)) {
+    project.files.push(currentFile);
+    project.files.sort(compareFiles);
+  }
+  renderTree();
+}
+
+async function loadProjects() {
+  const data = await request('/api/projects');
+  projects = data.projects;
+  renderTree();
+}
+
+async function loadProject(projectName, fileName = 'main.tex') {
+  const params = new URLSearchParams();
+  if (projectName) params.set('project', projectName);
+  if (fileName) params.set('file', fileName);
+  const isProjectChange = !currentProject || Boolean(projectName && projectName !== currentProject);
+  setBusy(true);
+  setStatus('Loading...', 'busy');
+
   try {
-    const data = await request('/api/project');
+    const data = await request(`/api/project?${params}`);
+    if (isProjectChange) showPdf(false);
+    setActiveDocument(data);
     editor.value = data.source;
-    projectLabel.textContent = data.project;
     setDirty(false);
+    setOutput('Ready.');
+    buildMeta.textContent = '';
     setStatus('Ready');
     editor.focus();
 
-    if (data.hasPdf) {
+    if (isProjectChange && data.hasPdf) {
       const rendered = await loadPdf({ fitWidth: true });
       if (!rendered) setStatus('Preview failed', 'error');
-    } else {
-      showPdf(false);
     }
+    return true;
   } catch (error) {
     setStatus('Load failed', 'error');
     setOutput(error.message);
+    return false;
+  } finally {
+    setBusy(false);
   }
 }
 
+async function switchTo(target) {
+  if (!target || (target.project === currentProject && target.file === currentFile)) return;
+  await loadProject(target.project, target.file);
+}
+
+async function saveCurrentSource() {
+  await request(
+    `/api/project?project=${encodeURIComponent(currentProject)}&file=${encodeURIComponent(currentFile)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: editor.value }),
+    },
+  );
+}
+
+function closeUnsavedDialog() {
+  pendingTarget = null;
+  if (unsavedDialog.open) unsavedDialog.close();
+}
+
+function openUnsavedDialog(target) {
+  pendingTarget = target;
+  const targetLabel = target.project === currentProject ? target.file : `${target.project}/${target.file}`;
+  unsavedMessage.textContent = `Save changes to ${currentFile} before switching to ${targetLabel}?`;
+  unsavedDialog.showModal();
+  saveSwitchButton.focus();
+}
+
+async function saveAndSwitch() {
+  const target = pendingTarget;
+  if (!target) return;
+  setDialogBusy(true);
+  try {
+    await saveCurrentSource();
+    setDirty(false);
+    closeUnsavedDialog();
+    await switchTo(target);
+  } catch (error) {
+    setStatus('Save failed', 'error');
+    setOutput(error.message);
+    closeUnsavedDialog();
+  } finally {
+    setDialogBusy(false);
+  }
+}
+
+async function discardAndSwitch() {
+  const target = pendingTarget;
+  if (!target) return;
+  setDirty(false);
+  closeUnsavedDialog();
+  await switchTo(target);
+}
+
 async function savePdfFile() {
+  const projectQuery = `project=${encodeURIComponent(currentProject)}`;
+
   if (typeof window.showSaveFilePicker === 'function') {
     let handle = null;
     try {
@@ -283,7 +464,7 @@ async function savePdfFile() {
     }
 
     if (handle) {
-      const response = await fetch(`/api/pdf?t=${Date.now()}`);
+      const response = await fetch(`/api/pdf?${projectQuery}&t=${Date.now()}`);
       if (!response.ok) {
         const data = await response.json().catch(() => null);
         throw new Error(data?.error || `Could not load PDF (${response.status})`);
@@ -296,7 +477,7 @@ async function savePdfFile() {
   }
 
   const link = document.createElement('a');
-  link.href = `/api/pdf?download=1&t=${Date.now()}`;
+  link.href = `/api/pdf?download=1&${projectQuery}&t=${Date.now()}`;
   link.download = 'main.pdf';
   document.body.appendChild(link);
   link.click();
@@ -305,18 +486,18 @@ async function savePdfFile() {
 }
 
 async function savePdf() {
-  if (saving || compiling) return;
+  if (!currentProject || saving || compiling) return;
   saving = true;
   setBusy(true);
   setStatus('Compiling...', 'busy');
-  setOutput('Compiling main.tex...');
+  setOutput(currentFile === 'main.tex' ? 'Compiling main.tex...' : `Saving ${currentFile} and compiling main.tex...`);
   buildMeta.textContent = '';
 
   try {
     const data = await request('/api/compile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: editor.value }),
+      body: JSON.stringify({ project: currentProject, file: currentFile, source: editor.value }),
     });
     setDirty(false);
     setOutput(data.output || (data.ok ? 'Compiled successfully.' : 'Compilation failed.'));
@@ -352,18 +533,18 @@ async function savePdf() {
 }
 
 async function compileProject() {
-  if (saving || compiling) return;
+  if (!currentProject || saving || compiling) return;
   compiling = true;
   setBusy(true);
   setStatus('Compiling...', 'busy');
-  setOutput('Compiling main.tex...');
+  setOutput(currentFile === 'main.tex' ? 'Compiling main.tex...' : `Saving ${currentFile} and compiling main.tex...`);
   buildMeta.textContent = '';
 
   try {
     const data = await request('/api/compile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: editor.value }),
+      body: JSON.stringify({ project: currentProject, file: currentFile, source: editor.value }),
     });
     setDirty(false);
     setOutput(data.output || (data.ok ? 'Compiled successfully.' : 'Compilation failed.'));
@@ -400,11 +581,42 @@ editor.addEventListener('keydown', (event) => {
 saveButton.addEventListener('click', savePdf);
 downloadPdfButton.addEventListener('click', savePdf);
 compileButton.addEventListener('click', compileProject);
+projectTree.addEventListener('click', async (event) => {
+  if (saving || compiling) return;
+  const projectButton = event.target.closest('.tree-project-button');
+  if (projectButton) {
+    const projectName = projectButton.dataset.project;
+    if (expandedProjects.has(projectName)) {
+      expandedProjects.delete(projectName);
+    } else {
+      expandedProjects.add(projectName);
+    }
+    renderTree();
+    return;
+  }
+
+  const fileButton = event.target.closest('.tree-file');
+  if (!fileButton) return;
+  const target = { project: fileButton.dataset.project, file: fileButton.dataset.file };
+  if (target.project === currentProject && target.file === currentFile) return;
+  if (dirty) {
+    openUnsavedDialog(target);
+    return;
+  }
+  await switchTo(target);
+});
 prevPageButton.addEventListener('click', () => goToPage(currentPage - 1));
 nextPageButton.addEventListener('click', () => goToPage(currentPage + 1));
 zoomOutButton.addEventListener('click', () => zoomBy(-ZOOM_STEP));
 zoomInButton.addEventListener('click', () => zoomBy(ZOOM_STEP));
 pdfPages.addEventListener('scroll', updateCurrentPageFromScroll);
+saveSwitchButton.addEventListener('click', saveAndSwitch);
+discardSwitchButton.addEventListener('click', discardAndSwitch);
+cancelSwitchButton.addEventListener('click', closeUnsavedDialog);
+unsavedDialog.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  if (!dialogBusy) closeUnsavedDialog();
+});
 
 document.addEventListener('keydown', (event) => {
   if (!event.ctrlKey && !event.metaKey) return;
@@ -424,5 +636,16 @@ window.addEventListener('beforeunload', (event) => {
   event.returnValue = '';
 });
 
+async function init() {
+  try {
+    await loadProjects();
+  } catch (error) {
+    setStatus('Load failed', 'error');
+    setOutput(error.message);
+    return;
+  }
+  await loadProject();
+}
+
 updatePdfControls();
-loadProject();
+init();

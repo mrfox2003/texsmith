@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -37,6 +38,7 @@ exit 0
 
   return {
     projectDir,
+    projectsDir: path.join(root, 'projects'),
     env: {
       ...process.env,
       PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`,
@@ -66,6 +68,25 @@ test('serves the local UI', async (t) => {
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /text\/html/);
   assert.match(await response.text(), /TeXsmith/);
+});
+
+test('lists projects under the projects directory', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const demoDir = path.join(projectsDir, 'demo');
+  mkdirSync(demoDir, { recursive: true });
+  writeFileSync(path.join(demoDir, 'main.tex'), 'demo source\n');
+  writeFileSync(path.join(demoDir, 'appendix.tex'), 'appendix\n');
+  writeFileSync(path.join(demoDir, 'chapter.tex'), 'chapter\n');
+  writeFileSync(path.join(demoDir, 'notes.txt'), 'not tex\n');
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const response = await fetch(`${baseUrl}/api/projects`);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.defaultProject, 'main');
+  assert.deepEqual(data.projects.map((project) => project.name), ['demo', 'main']);
+  assert.deepEqual(data.projects[0].files, ['main.tex', 'appendix.tex', 'chapter.tex']);
+  assert.deepEqual(data.projects[1].files, ['main.tex']);
 });
 
 test('serves PDF.js vendor modules locally', async (t) => {
@@ -118,6 +139,131 @@ test('saves source to main.tex', async (t) => {
 
   const loaded = await fetch(`${baseUrl}/api/project`).then((result) => result.json());
   assert.equal(loaded.source, source);
+});
+
+test('loads and saves a selected .tex file', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const demoDir = path.join(projectsDir, 'demo');
+  mkdirSync(demoDir, { recursive: true });
+  writeFileSync(path.join(demoDir, 'main.tex'), 'main source\n');
+  writeFileSync(path.join(demoDir, 'section.tex'), 'section source\n');
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const loaded = await fetch(`${baseUrl}/api/project?project=demo&file=section.tex`).then((response) => response.json());
+  assert.equal(loaded.file, 'section.tex');
+  assert.equal(loaded.source, 'section source\n');
+
+  const source = 'updated section\n';
+  const saved = await fetch(`${baseUrl}/api/project?project=demo&file=section.tex`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source }),
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(readFileSync(path.join(demoDir, 'section.tex'), 'utf8'), source);
+  assert.equal(readFileSync(path.join(demoDir, 'main.tex'), 'utf8'), 'main source\n');
+
+  const missing = await fetch(`${baseUrl}/api/project?project=demo&file=missing.tex`);
+  assert.equal(missing.status, 404);
+});
+
+test('compiles main.tex after saving a selected file', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const demoDir = path.join(projectsDir, 'demo');
+  mkdirSync(demoDir, { recursive: true });
+  writeFileSync(path.join(demoDir, 'main.tex'), 'main source\n');
+  writeFileSync(path.join(demoDir, 'section.tex'), 'old section\n');
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const response = await fetch(`${baseUrl}/api/compile`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project: 'demo', file: 'section.tex', source: 'new section\n' }),
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.ok, true);
+  assert.equal(readFileSync(path.join(demoDir, 'section.tex'), 'utf8'), 'new section\n');
+  assert.equal(readFileSync(path.join(demoDir, 'main.tex'), 'utf8'), 'main source\n');
+  assert.equal(existsSync(path.join(demoDir, 'build', 'main.pdf')), true);
+});
+
+test('loads, saves, compiles, and serves a selected project', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const demoDir = path.join(projectsDir, 'demo');
+  mkdirSync(demoDir, { recursive: true });
+  writeFileSync(path.join(demoDir, 'main.tex'), 'demo source\n');
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const loaded = await fetch(`${baseUrl}/api/project?project=demo`).then((response) => response.json());
+  assert.equal(loaded.name, 'demo');
+  assert.equal(loaded.source, 'demo source\n');
+
+  const source = '\\documentclass{article}\n\\begin{document}\nDemo\n\\end{document}\n';
+  const saved = await fetch(`${baseUrl}/api/project?project=demo`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source }),
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(readFileSync(path.join(demoDir, 'main.tex'), 'utf8'), source);
+
+  const compiled = await fetch(`${baseUrl}/api/compile`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project: 'demo', source }),
+  });
+  assert.equal(compiled.status, 200);
+  const compileData = await compiled.json();
+  assert.equal(compileData.ok, true);
+  assert.equal(compileData.name, 'demo');
+  assert.equal(compileData.hasPdf, true);
+
+  const pdf = await fetch(`${baseUrl}/api/pdf?project=demo`);
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+
+  const defaultPdf = await fetch(`${baseUrl}/api/pdf`);
+  assert.equal(defaultPdf.status, 404);
+});
+
+test('rejects invalid project names', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  for (const name of ['..%2Fescape', 'nested%2Fproject', '.hidden']) {
+    const response = await fetch(`${baseUrl}/api/project?project=${name}`);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).ok, false);
+  }
+
+  const compiled = await fetch(`${baseUrl}/api/compile`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project: '../escape' }),
+  });
+  assert.equal(compiled.status, 400);
+});
+
+test('rejects invalid file names', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const demoDir = path.join(projectsDir, 'demo');
+  mkdirSync(demoDir, { recursive: true });
+  writeFileSync(path.join(demoDir, 'main.tex'), 'main source\n');
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  for (const file of ['..%2Fescape.tex', 'nested%2Ffile.tex', '.hidden.tex', 'notes.txt']) {
+    const response = await fetch(`${baseUrl}/api/project?project=demo&file=${file}`);
+    assert.equal(response.status, 400, file);
+    assert.equal((await response.json()).ok, false);
+  }
+
+  const compiled = await fetch(`${baseUrl}/api/compile`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project: 'demo', file: '../escape.tex', source: 'x' }),
+  });
+  assert.equal(compiled.status, 400);
 });
 
 test('compiles and serves the PDF', async (t) => {

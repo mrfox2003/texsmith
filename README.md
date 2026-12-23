@@ -55,14 +55,18 @@ npm install
 npm run ui
 ```
 
-Open `http://127.0.0.1:4173`. The server binds to `127.0.0.1` only; it is not hosted or reachable from other machines. The UI edits `projects/main/main.tex` and previews `projects/main/build/main.pdf`.
+Open `http://127.0.0.1:4173`. The server binds to `127.0.0.1` only; it is not hosted or reachable from other machines. The UI edits the selected project under `projects/` (default `projects/main`) and previews its `build/main.pdf`.
 
 Controls:
 
-- `Recompile` in the PDF toolbar or `Ctrl/Cmd+Enter` saves and compiles `main.tex`, then refreshes the PDF preview.
-- `Save PDF`, the download icon in the PDF toolbar, or `Ctrl/Cmd+S` saves and compiles `main.tex`, then opens a native Save dialog in Chrome/Edge (or downloads `main.pdf` in other browsers).
+- The `Projects` sidebar lists each project folder with a collapsible `.tex` file list. Click a `.tex` file to open it; the active project expands automatically and the active file is highlighted. The top bar shows the active project path and the editor header shows the active filename.
+- Switching projects or `.tex` files with unsaved edits offers `Save & Switch`, `Discard & Switch`, or `Cancel`; saving here writes the current `.tex` file without compiling.
+- `Recompile` in the PDF toolbar or `Ctrl/Cmd+Enter` saves the open `.tex` file and compiles `main.tex`, then refreshes the PDF preview. Switching files within the same project keeps the current PDF preview and zoom.
+- `Save PDF`, the download icon in the PDF toolbar, or `Ctrl/Cmd+S` saves the open `.tex` file, compiles `main.tex`, and opens a native Save dialog in Chrome/Edge (or downloads `main.pdf` in other browsers).
 - The page arrows and counter navigate the rendered PDF; the minus and plus buttons adjust preview zoom.
 - `Tab` inserts two spaces in the editor.
+
+Projects are direct subfolders of `projects/`; only direct `.tex` files in each project root are listed. `main.tex` is the build entrypoint. Set `TEXSMITH_PROJECTS_DIR` to use another projects root.
 
 PDF rendering uses PDF.js served locally from `node_modules/pdfjs-dist`; the UI does not load scripts from a CDN.
 
