@@ -78,6 +78,7 @@ test('lists projects under the projects directory', async (t) => {
   writeFileSync(path.join(demoDir, 'appendix.tex'), 'appendix\n');
   writeFileSync(path.join(demoDir, 'chapter.tex'), 'chapter\n');
   writeFileSync(path.join(demoDir, 'notes.txt'), 'not tex\n');
+  writeFileSync(path.join(demoDir, 'ignored.bin'), 'binary\n');
   const baseUrl = await startServer(t, { projectDir, projectsDir, env });
 
   const response = await fetch(`${baseUrl}/api/projects`);
@@ -85,7 +86,7 @@ test('lists projects under the projects directory', async (t) => {
   const data = await response.json();
   assert.equal(data.defaultProject, 'main');
   assert.deepEqual(data.projects.map((project) => project.name), ['demo', 'main']);
-  assert.deepEqual(data.projects[0].files, ['main.tex', 'appendix.tex', 'chapter.tex']);
+  assert.deepEqual(data.projects[0].files, ['main.tex', 'appendix.tex', 'chapter.tex', 'notes.txt']);
   assert.deepEqual(data.projects[1].files, ['main.tex']);
 });
 
@@ -252,7 +253,7 @@ test('rejects invalid file names', async (t) => {
   writeFileSync(path.join(demoDir, 'main.tex'), 'main source\n');
   const baseUrl = await startServer(t, { projectDir, projectsDir, env });
 
-  for (const file of ['..%2Fescape.tex', 'nested%2Ffile.tex', '.hidden.tex', 'notes.txt']) {
+  for (const file of ['..%2Fescape.tex', 'build%2Ffile.tex', '.hidden.tex', 'script.sh']) {
     const response = await fetch(`${baseUrl}/api/project?project=demo&file=${file}`);
     assert.equal(response.status, 400, file);
     assert.equal((await response.json()).ok, false);
@@ -339,7 +340,7 @@ test('creates and deletes .tex files', async (t) => {
   });
   assert.equal(missingProject.status, 404);
 
-  for (const file of ['..%2Fescape.tex', 'nested%2Ffile.tex', '.hidden.tex', 'notes.txt']) {
+  for (const file of ['..%2Fescape.tex', 'build%2Ffile.tex', '.hidden.tex', 'script.sh']) {
     const response = await fetch(`${baseUrl}/api/project?project=demo&file=${file}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -579,4 +580,131 @@ test('rejects non-string source', async (t) => {
   });
   assert.equal(response.status, 400);
   assert.equal((await response.json()).ok, false);
+});
+
+test('supports nested folders, non-tex text files, and rejects build/ or traversal', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const createNested = await fetch(`${baseUrl}/api/project?project=main&file=sections%2Fintro.tex`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: '\\section{Intro}\n' }),
+  });
+  assert.equal(createNested.status, 201);
+
+  const createBib = await fetch(`${baseUrl}/api/project?project=main&file=refs.bib`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: '@article{a, title={A}}\n' }),
+  });
+  assert.equal(createBib.status, 201);
+
+  const list = await (await fetch(`${baseUrl}/api/projects`)).json();
+  assert.deepEqual(list.projects[0].files, ['main.tex', 'refs.bib', 'sections/intro.tex']);
+
+  const badBuild = await fetch(`${baseUrl}/api/project?project=main&file=build%2Fmain.tex`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: 'no' }),
+  });
+  assert.equal(badBuild.status, 400);
+
+  const badTraversal = await fetch(`${baseUrl}/api/project?project=main&file=..%2Fescape.tex`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: 'no' }),
+  });
+  assert.equal(badTraversal.status, 400);
+});
+
+test('uploads, serves, and deletes binary assets', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  const upload = await fetch(`${baseUrl}/api/asset?project=main&file=figures%2Fplot.png`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: pngBytes,
+  });
+  assert.equal(upload.status, 201);
+  assert.equal((await upload.json()).size, pngBytes.length);
+
+  const dup = await fetch(`${baseUrl}/api/asset?project=main&file=figures%2Fplot.png`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: pngBytes,
+  });
+  assert.equal(dup.status, 409);
+
+  const served = await fetch(`${baseUrl}/api/asset?project=main&file=figures%2Fplot.png`);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await served.arrayBuffer()), pngBytes);
+
+  const list = await (await fetch(`${baseUrl}/api/projects`)).json();
+  assert.ok(list.projects[0].files.includes('figures/plot.png'));
+
+  const del = await fetch(`${baseUrl}/api/project?project=main&file=figures%2Fplot.png`, {
+    method: 'DELETE',
+  });
+  assert.equal(del.status, 200);
+  assert.equal(existsSync(path.join(projectDir, 'figures', 'plot.png')), false);
+});
+
+test('renames projects and moves files while protecting main.tex', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  await fetch(`${baseUrl}/api/project?project=main&file=draft.tex`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: 'draft\n' }),
+  });
+
+  const renameMain = await fetch(`${baseUrl}/api/rename`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project: 'main', file: 'main.tex', newFile: 'root.tex' }),
+  });
+  assert.equal(renameMain.status, 400);
+
+  const moveFile = await fetch(`${baseUrl}/api/rename`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project: 'main', file: 'draft.tex', newFile: 'sections/final.tex' }),
+  });
+  assert.equal(moveFile.status, 200);
+  assert.equal(existsSync(path.join(projectDir, 'sections', 'final.tex')), true);
+
+  const renameProject = await fetch(`${baseUrl}/api/rename`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project: 'main', newName: 'thesis' }),
+  });
+  assert.equal(renameProject.status, 200);
+  assert.equal(existsSync(path.join(projectsDir, 'thesis', 'sections', 'final.tex')), true);
+});
+
+test('detects external file modifications via expectedMtimeMs', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const initial = await (await fetch(`${baseUrl}/api/project?project=main&file=main.tex`)).json();
+  assert.equal(typeof initial.mtimeMs, 'number');
+
+  // Simulate an external edit changing mtimeMs beyond tolerance.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  writeFileSync(path.join(projectDir, 'main.tex'), 'external edit\n');
+
+  const conflict = await fetch(`${baseUrl}/api/project?project=main&file=main.tex`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: 'stale editor save\n', expectedMtimeMs: initial.mtimeMs }),
+  });
+  assert.equal(conflict.status, 409);
+  const conflictData = await conflict.json();
+  assert.equal(conflictData.conflict, true);
+  assert.equal(readFileSync(path.join(projectDir, 'main.tex'), 'utf8'), 'external edit\n');
 });

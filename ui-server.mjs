@@ -21,8 +21,24 @@ const HOST = '127.0.0.1';
 const DEFAULT_PORT = 4173;
 const DEFAULT_COMPILE_TIMEOUT_MS = 60_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_ASSET_BYTES = 15 * 1024 * 1024;
 const MAX_OUTPUT_CHARS = 200_000;
 const PDFJS_DIR = path.join(ROOT_DIR, 'node_modules', 'pdfjs-dist', 'build');
+
+const TEXT_EXTENSIONS = new Set([
+  '.tex', '.bib', '.sty', '.cls', '.bst', '.def', '.cfg', '.txt', '.md', '.csv', '.json',
+]);
+
+const ASSET_MIME_TYPES = new Map([
+  ['.png', 'image/png'],
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.gif', 'image/gif'],
+  ['.webp', 'image/webp'],
+  ['.svg', 'image/svg+xml'],
+  ['.pdf', 'application/pdf'],
+  ['.eps', 'application/postscript'],
+]);
 
 function defaultProjectsDir() {
   if (process.env.TEXSMITH_PROJECTS_DIR) return process.env.TEXSMITH_PROJECTS_DIR;
@@ -117,10 +133,40 @@ function validateSource(source) {
   }
 }
 
+function readRawBody(req, limit = MAX_ASSET_BYTES) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let tooLarge = false;
+    const chunks = [];
+
+    req.on('data', (chunk) => {
+      if (tooLarge) return;
+      size += chunk.length;
+      if (size > limit) {
+        tooLarge = true;
+        const error = new Error('Asset file is too large');
+        error.statusCode = 413;
+        reject(error);
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      if (tooLarge) return;
+      resolve(Buffer.concat(chunks));
+    });
+
+    req.on('error', reject);
+  });
+}
+
 function saveSource(projectDir, source, fileName = 'main.tex') {
-  mkdirSync(projectDir, { recursive: true });
   const targetFile = path.join(projectDir, fileName);
-  const tempFile = path.join(projectDir, `.${fileName}.tmp-${process.pid}-${Date.now()}`);
+  const targetDir = path.dirname(targetFile);
+  mkdirSync(targetDir, { recursive: true });
+  const baseName = path.basename(fileName);
+  const tempFile = path.join(targetDir, `.${baseName}.tmp-${process.pid}-${Date.now()}`);
 
   try {
     writeFileSync(tempFile, source, 'utf8');
@@ -131,32 +177,64 @@ function saveSource(projectDir, source, fileName = 'main.tex') {
   }
 }
 
-function resolveFile(projectDir, fileName) {
-  const name = fileName === null || fileName === undefined || fileName === '' ? 'main.tex' : fileName;
-  if (
-    typeof name !== 'string' ||
-    name.trim() !== name ||
-    name === '.' ||
-    name === '..' ||
-    name.startsWith('.') ||
-    name.includes('\0') ||
-    /[\\/]/.test(name) ||
-    !name.endsWith('.tex')
-  ) {
+function fileExtension(name) {
+  return path.extname(name).toLowerCase();
+}
+
+function isAllowedTextFile(name) {
+  return TEXT_EXTENSIONS.has(fileExtension(name));
+}
+
+function isAllowedAssetFile(name) {
+  return ASSET_MIME_TYPES.has(fileExtension(name));
+}
+
+function resolveFile(projectDir, fileName, { allowAssets = false } = {}) {
+  const raw = fileName === null || fileName === undefined || fileName === '' ? 'main.tex' : fileName;
+  if (typeof raw !== 'string' || raw.includes('\0') || raw.includes('\\') || raw.startsWith('/')) {
     const error = new Error('Invalid file name');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const normalized = raw.replace(/\/+/g, '/');
+  if (normalized.trim() !== normalized || normalized.endsWith('/')) {
+    const error = new Error('Invalid file name');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const segments = normalized.split('/');
+  if (segments.length === 0 || segments.some((seg) => !seg || seg === '.' || seg === '..' || seg.startsWith('.'))) {
+    const error = new Error('Invalid file name');
+    error.statusCode = 400;
+    throw error;
+  }
+  if (segments[0] === 'build') {
+    const error = new Error('Files inside build/ are managed by the compiler');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const allowed = allowAssets
+    ? (isAllowedTextFile(normalized) || isAllowedAssetFile(normalized))
+    : isAllowedTextFile(normalized);
+  if (!allowed) {
+    const error = new Error(`Unsupported file type: ${fileExtension(normalized) || '(none)'}`);
     error.statusCode = 400;
     throw error;
   }
 
   const dir = path.resolve(projectDir);
-  const filePath = path.resolve(dir, name);
-  if (path.dirname(filePath) !== dir) {
+  const filePath = path.resolve(dir, ...segments);
+  const relative = path.relative(dir, filePath);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
     const error = new Error('Invalid file name');
     error.statusCode = 400;
     throw error;
   }
 
-  return { name, path: filePath };
+  return { name: segments.join('/'), path: filePath };
 }
 
 function validateProjectName(projectName) {
@@ -201,17 +279,37 @@ function pathExists(filePath) {
   }
 }
 
-function listTexFiles(dir) {
+function getMtimeMs(filePath) {
+  try {
+    return lstatSync(filePath).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+function listProjectFiles(dir, baseDir = dir) {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && !entry.name.startsWith('.') && entry.name.endsWith('.tex'))
-    .map((entry) => entry.name)
-    .sort((a, b) => {
-      if (a === b) return 0;
-      if (a === 'main.tex') return -1;
-      if (b === 'main.tex') return 1;
-      return a.localeCompare(b);
-    });
+  const entries = readdirSync(dir, { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue;
+    if (dir === baseDir && entry.name === 'build') continue;
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...listProjectFiles(fullPath, baseDir));
+    } else if (entry.isFile()) {
+      const rel = path.relative(baseDir, fullPath).split(path.sep).join('/');
+      if (isAllowedTextFile(rel) || isAllowedAssetFile(rel)) {
+        files.push(rel);
+      }
+    }
+  }
+  return files.sort((a, b) => {
+    if (a === b) return 0;
+    if (a === 'main.tex') return -1;
+    if (b === 'main.tex') return 1;
+    return a.localeCompare(b);
+  });
 }
 
 function ensureProject(projectDir) {
@@ -366,7 +464,7 @@ export function createUiServer({
         return {
           name: entry.name,
           label: projectLabel(dir),
-          files: listTexFiles(dir),
+          files: listProjectFiles(dir),
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -443,7 +541,7 @@ export function createUiServer({
         project: {
           name,
           label: projectLabel(dir),
-          files: listTexFiles(dir),
+          files: listProjectFiles(dir),
         },
       });
       return;
@@ -463,6 +561,7 @@ export function createUiServer({
         label: projectLabel(project.dir),
         file: file.name,
         source: readFileSync(file.path, 'utf8'),
+        mtimeMs: getMtimeMs(file.path),
         hasPdf: existsSync(path.join(project.dir, 'build', 'main.pdf')),
       });
       return;
@@ -487,6 +586,7 @@ export function createUiServer({
         return;
       }
       try {
+        mkdirSync(path.dirname(file.path), { recursive: true });
         writeFileSync(file.path, source, { encoding: 'utf8', flag: 'wx' });
       } catch (error) {
         if (error.code === 'EEXIST') {
@@ -495,7 +595,7 @@ export function createUiServer({
         }
         throw error;
       }
-      sendJson(res, 201, { ok: true, name: project.name, file: file.name });
+      sendJson(res, 201, { ok: true, name: project.name, file: file.name, mtimeMs: getMtimeMs(file.path) });
       return;
     }
 
@@ -508,8 +608,115 @@ export function createUiServer({
       const file = resolveFile(project.dir, url.searchParams.get('file'));
       const body = await readJsonBody(req);
       validateSource(body.source);
+      if (body.expectedMtimeMs !== undefined && body.expectedMtimeMs !== null) {
+        const currentMtime = getMtimeMs(file.path);
+        if (currentMtime !== null && Math.abs(currentMtime - Number(body.expectedMtimeMs)) > 1) {
+          sendJson(res, 409, {
+            ok: false,
+            error: `File was modified on disk: ${file.name}`,
+            conflict: true,
+            mtimeMs: currentMtime,
+          });
+          return;
+        }
+      }
       saveSource(project.dir, body.source, file.name);
-      sendJson(res, 200, { ok: true, name: project.name, file: file.name });
+      sendJson(res, 200, { ok: true, name: project.name, file: file.name, mtimeMs: getMtimeMs(file.path) });
+      return;
+    }
+
+    if (pathname === '/api/asset' && method === 'GET') {
+      const project = resolveProject(url.searchParams.get('project'));
+      const file = resolveFile(project.dir, url.searchParams.get('file'), { allowAssets: true });
+      if (!isRegularFile(file.path)) {
+        sendJson(res, 404, { ok: false, error: `File not found: ${file.name}` });
+        return;
+      }
+      const ext = fileExtension(file.name);
+      const contentType = ASSET_MIME_TYPES.get(ext) || 'text/plain; charset=utf-8';
+      sendFile(res, file.path, contentType);
+      return;
+    }
+
+    if (pathname === '/api/asset' && method === 'POST') {
+      if (compiling) {
+        sendJson(res, 409, { ok: false, error: 'A compile is already running.' });
+        return;
+      }
+      const project = resolveProject(url.searchParams.get('project'));
+      const file = resolveFile(project.dir, url.searchParams.get('file'), { allowAssets: true });
+      if (!isRealDirectory(project.dir)) {
+        sendJson(res, 404, { ok: false, error: `Project not found: ${project.name}` });
+        return;
+      }
+      const data = await readRawBody(req, MAX_ASSET_BYTES);
+      if (pathExists(file.path)) {
+        sendJson(res, 409, { ok: false, error: `File already exists: ${file.name}` });
+        return;
+      }
+      try {
+        mkdirSync(path.dirname(file.path), { recursive: true });
+        writeFileSync(file.path, data, { flag: 'wx' });
+      } catch (error) {
+        if (error.code === 'EEXIST') {
+          sendJson(res, 409, { ok: false, error: `File already exists: ${file.name}` });
+          return;
+        }
+        throw error;
+      }
+      sendJson(res, 201, { ok: true, name: project.name, file: file.name, size: data.length });
+      return;
+    }
+
+    if (pathname === '/api/rename' && method === 'POST') {
+      if (compiling) {
+        sendJson(res, 409, { ok: false, error: 'A compile is already running.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const project = resolveProject(body.project);
+      if (!isRealDirectory(project.dir)) {
+        sendJson(res, 404, { ok: false, error: `Project not found: ${project.name}` });
+        return;
+      }
+
+      if (body.file === undefined || body.file === null || body.file === '') {
+        const newName = body.newName;
+        const nextDir = resolveProjectDir(newName);
+        if (newName === project.name) {
+          sendJson(res, 200, { ok: true, name: newName });
+          return;
+        }
+        if (pathExists(nextDir)) {
+          sendJson(res, 409, { ok: false, error: `Project already exists: ${newName}` });
+          return;
+        }
+        renameSync(project.dir, nextDir);
+        sendJson(res, 200, { ok: true, name: newName, previousName: project.name, label: projectLabel(nextDir) });
+        return;
+      }
+
+      const sourceFile = resolveFile(project.dir, body.file, { allowAssets: true });
+      const targetFile = resolveFile(project.dir, body.newFile, { allowAssets: true });
+      if (sourceFile.name === 'main.tex') {
+        sendJson(res, 400, { ok: false, error: 'Cannot rename main.tex' });
+        return;
+      }
+      if (!isRegularFile(sourceFile.path)) {
+        sendJson(res, 404, { ok: false, error: `File not found: ${sourceFile.name}` });
+        return;
+      }
+      if (sourceFile.name === targetFile.name) {
+        sendJson(res, 200, { ok: true, name: project.name, file: targetFile.name });
+        return;
+      }
+      if (pathExists(targetFile.path)) {
+        sendJson(res, 409, { ok: false, error: `File already exists: ${targetFile.name}` });
+        return;
+      }
+      mkdirSync(path.dirname(targetFile.path), { recursive: true });
+      renameSync(sourceFile.path, targetFile.path);
+      sendJson(res, 200, { ok: true, name: project.name, file: targetFile.name, previousFile: sourceFile.name });
       return;
     }
 
@@ -538,7 +745,7 @@ export function createUiServer({
         return;
       }
 
-      const file = resolveFile(project.dir, url.searchParams.get('file'));
+      const file = resolveFile(project.dir, url.searchParams.get('file'), { allowAssets: true });
       if (file.name === 'main.tex') {
         sendJson(res, 400, { ok: false, error: 'Cannot delete main.tex' });
         return;
