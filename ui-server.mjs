@@ -333,6 +333,95 @@ function parseEngine(engine) {
   return engine;
 }
 
+const MAX_HISTORY_SNAPSHOTS = 50;
+const AUTO_SNAPSHOT_INTERVAL_MS = 30_000;
+const HISTORY_ID_RE = /^[A-Za-z0-9_-]+$/;
+
+function historyDirForFile(projectDir, relFile) {
+  const safeKey = Buffer.from(relFile, 'utf8').toString('base64url');
+  return path.join(projectDir, '.history', safeKey);
+}
+
+function listHistorySnapshots(projectDir, relFile) {
+  const dir = historyDirForFile(projectDir, relFile);
+  if (!existsSync(dir)) return [];
+  const entries = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+    .map((entry) => {
+      const id = entry.name.slice(0, -5);
+      try {
+        const data = JSON.parse(readFileSync(path.join(dir, entry.name), 'utf8'));
+        return {
+          id,
+          createdAt: data.createdAt || '',
+          label: data.label || '',
+          size: typeof data.source === 'string' ? Buffer.byteLength(data.source, 'utf8') : 0,
+        };
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+  return entries;
+}
+
+function writeHistorySnapshot(projectDir, relFile, source, { label = '', throttleMs = 0 } = {}) {
+  const dir = historyDirForFile(projectDir, relFile);
+  mkdirSync(dir, { recursive: true });
+
+  if (throttleMs > 0) {
+    const existing = listHistorySnapshots(projectDir, relFile);
+    if (existing.length > 0) {
+      const latestMs = Date.parse(existing[0].createdAt);
+      if (Number.isFinite(latestMs) && Date.now() - latestMs < throttleMs) {
+        return null;
+      }
+      try {
+        const latestData = JSON.parse(readFileSync(path.join(dir, `${existing[0].id}.json`), 'utf8'));
+        if (latestData.source === source) return null;
+      } catch {
+        // Proceed with writing snapshot.
+      }
+    }
+  }
+
+  const now = Date.now();
+  const id = `${now}-${Math.random().toString(36).slice(2, 6)}`;
+  const payload = {
+    id,
+    file: relFile,
+    createdAt: new Date(now).toISOString(),
+    label: String(label || '').trim().slice(0, 80),
+    source,
+  };
+  writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(payload), 'utf8');
+
+  const all = listHistorySnapshots(projectDir, relFile);
+  if (all.length > MAX_HISTORY_SNAPSHOTS) {
+    for (const stale of all.slice(MAX_HISTORY_SNAPSHOTS)) {
+      rmSync(path.join(dir, `${stale.id}.json`), { force: true });
+    }
+  }
+  return {
+    id: payload.id,
+    createdAt: payload.createdAt,
+    label: payload.label,
+    size: Buffer.byteLength(source, 'utf8'),
+  };
+}
+
+function readHistorySnapshot(projectDir, relFile, id) {
+  if (typeof id !== 'string' || !HISTORY_ID_RE.test(id)) {
+    const error = new Error('Invalid snapshot id');
+    error.statusCode = 400;
+    throw error;
+  }
+  const filePath = path.join(historyDirForFile(projectDir, relFile), `${id}.json`);
+  if (!isRegularFile(filePath)) return null;
+  return JSON.parse(readFileSync(filePath, 'utf8'));
+}
+
 const OUTLINE_COMMAND_RE = /\\(part|chapter|section|subsection|subsubsection|paragraph)\*?\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}/;
 const OUTLINE_LABEL_RE = /\\label\s*\{([^}]+)\}/;
 const OUTLINE_LEVELS = new Map([
@@ -758,6 +847,19 @@ export function createUiServer({
           return;
         }
       }
+      if (isRegularFile(file.path)) {
+        try {
+          const previousSource = readFileSync(file.path, 'utf8');
+          if (previousSource !== body.source) {
+            writeHistorySnapshot(project.dir, file.name, previousSource, {
+              label: 'Auto-snapshot',
+              throttleMs: AUTO_SNAPSHOT_INTERVAL_MS,
+            });
+          }
+        } catch {
+          // Best-effort snapshot; do not block save.
+        }
+      }
       saveSource(project.dir, body.source, file.name);
       sendJson(res, 200, { ok: true, name: project.name, file: file.name, mtimeMs: getMtimeMs(file.path) });
       return;
@@ -962,6 +1064,77 @@ export function createUiServer({
         output: result.output,
         name: project.name,
         hasPdf: existsSync(path.join(project.dir, 'build', 'main.pdf')),
+      });
+      return;
+    }
+
+    if (pathname === '/api/history' && method === 'GET') {
+      const project = resolveProject(url.searchParams.get('project'));
+      const file = resolveFile(project.dir, url.searchParams.get('file'));
+      const id = url.searchParams.get('id');
+      if (id) {
+        const snapshot = readHistorySnapshot(project.dir, file.name, id);
+        if (!snapshot) {
+          sendJson(res, 404, { ok: false, error: 'Snapshot not found' });
+          return;
+        }
+        sendJson(res, 200, { ok: true, snapshot });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        file: file.name,
+        snapshots: listHistorySnapshots(project.dir, file.name),
+      });
+      return;
+    }
+
+    if (pathname === '/api/history' && method === 'POST') {
+      if (compiling) {
+        sendJson(res, 409, { ok: false, error: 'A compile is already running.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const project = resolveProject(body.project);
+      const file = resolveFile(project.dir, body.file);
+      if (!isRegularFile(file.path)) {
+        sendJson(res, 404, { ok: false, error: `File not found: ${file.name}` });
+        return;
+      }
+      const source = readFileSync(file.path, 'utf8');
+      const snapshot = writeHistorySnapshot(project.dir, file.name, source, {
+        label: body.label || 'Manual snapshot',
+      });
+      sendJson(res, 201, { ok: true, snapshot });
+      return;
+    }
+
+    if (pathname === '/api/history/restore' && method === 'POST') {
+      if (compiling) {
+        sendJson(res, 409, { ok: false, error: 'A compile is already running.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const project = resolveProject(body.project);
+      const file = resolveFile(project.dir, body.file);
+      const snapshot = readHistorySnapshot(project.dir, file.name, body.id);
+      if (!snapshot || typeof snapshot.source !== 'string') {
+        sendJson(res, 404, { ok: false, error: 'Snapshot not found' });
+        return;
+      }
+      if (isRegularFile(file.path)) {
+        const current = readFileSync(file.path, 'utf8');
+        if (current !== snapshot.source) {
+          writeHistorySnapshot(project.dir, file.name, current, { label: 'Before restore' });
+        }
+      }
+      saveSource(project.dir, snapshot.source, file.name);
+      sendJson(res, 200, {
+        ok: true,
+        name: project.name,
+        file: file.name,
+        source: snapshot.source,
+        mtimeMs: getMtimeMs(file.path),
       });
       return;
     }

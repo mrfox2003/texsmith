@@ -798,3 +798,42 @@ test('searches across project files and extracts outline headings/labels', async
     ],
   );
 });
+
+test('creates, lists, reads, and restores local file history snapshots', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  writeFileSync(path.join(projectDir, 'main.tex'), 'version 1\n');
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const manual = await fetch(`${baseUrl}/api/history`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project: 'main', file: 'main.tex', label: 'Initial' }),
+  });
+  assert.equal(manual.status, 201);
+  const { snapshot } = await manual.json();
+  assert.equal(snapshot.label, 'Initial');
+
+  // Update file and restore snapshot
+  await fetch(`${baseUrl}/api/project?project=main&file=main.tex`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: 'version 2\n' }),
+  });
+
+  const list = await (await fetch(`${baseUrl}/api/history?project=main&file=main.tex`)).json();
+  assert.equal(list.ok, true);
+  assert.equal(list.snapshots.length, 1);
+
+  const detail = await (await fetch(`${baseUrl}/api/history?project=main&file=main.tex&id=${snapshot.id}`)).json();
+  assert.equal(detail.snapshot.source, 'version 1\n');
+
+  const restored = await fetch(`${baseUrl}/api/history/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project: 'main', file: 'main.tex', id: snapshot.id }),
+  });
+  assert.equal(restored.status, 200);
+  const rData = await restored.json();
+  assert.equal(rData.source, 'version 1\n');
+  assert.equal(readFileSync(path.join(projectDir, 'main.tex'), 'utf8'), 'version 1\n');
+});
