@@ -1,34 +1,43 @@
 # TeXsmith
 
-**Offline LaTeX compilation, built for AI-assisted authoring.**
+**Local-first LaTeX studio for offline authoring.**
 
-TeXsmith is a local-first LaTeX toolchain. It provides `texbuild`, a small CLI that compiles a project with TeX Live and `latexmk`, plus a small local-only editor UI. Nothing is hosted or exposed externally.
+TeXsmith is a local-only LaTeX toolchain combining `texbuild` (a CLI wrapper around TeX Live and `latexmk`) with a polished local browser UI powered by CodeMirror 6 and PDF.js. Nothing is hosted or exposed beyond `127.0.0.1`.
 
 ## Requirements
 
 - Node.js 20+
-- TeX Live with `latexmk` and pdfLaTeX
+- TeX Live with `latexmk` and pdfLaTeX (optional: XeLaTeX, LuaLaTeX, `synctex`)
+- Python 3 (stdlib `zipfile` is used for safe `.zip` project import)
 
-Run `npm install` once to install the local PDF.js preview dependency.
+Install the local dependencies and build the editor bundle:
 
-Install TeX Live once on Ubuntu/Debian:
+```bash
+npm install
+npm run build:editor
+```
+
+Install TeX Live once on Ubuntu/Debian (includes fonts, BibTeX, science/algorithm packages, publisher classes, XeLaTeX, LuaLaTeX, and `latexmk`):
 
 ```bash
 sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-science texlive-publishers texlive-bibtex-extra texlive-lang-english texlive-xetex texlive-luatex latexmk
 ```
 
-After installation, compiling works offline.
+After installation, everything works completely offline.
 
-## Usage
+## CLI Usage (`texbuild`)
 
 ```bash
 ./texbuild projects/main
+./texbuild projects/main --entry paper.tex
+./texbuild projects/main --engine xelatex
+./texbuild projects/main --json
 ./texbuild projects/main --open
 ./texbuild projects/main --clean
 ./texbuild --help
 ```
 
-Each project is a directory containing `main.tex`. Output goes to `build/`:
+Output goes to `<project-dir>/build/`:
 
 ```text
 projects/main/
@@ -36,13 +45,17 @@ projects/main/
   build/
     main.pdf
     main.log
+    main.synctex.gz
 ```
 
 Options:
 
-- `--open` opens the PDF after a successful build.
-- `--clean` removes the project's `build/` directory.
-- `-h`, `--help` shows usage.
+- `--entry <file>` Root `.tex` file to compile (default: `main.tex`). Outputs `build/<basename>.pdf` and `build/<basename>.log`.
+- `--engine <name>` Compiler engine: `pdflatex` (default), `xelatex`, or `lualatex`.
+- `--json` Print machine-readable JSON output with structured diagnostics.
+- `--open` Open the compiled PDF after a successful build.
+- `--clean` Remove the project's `build/` directory.
+- `-h`, `--help` Show usage.
 
 Run `npm link` once if you want `texbuild` available globally.
 
@@ -52,37 +65,59 @@ Start the local-only editor:
 
 ```bash
 npm install
+npm run build:editor
 npm run ui
 ```
 
-Open `http://127.0.0.1:4173`. The server binds to `127.0.0.1` only; it is not hosted or reachable from other machines. The UI edits the selected project under `projects/` (default `projects/main`) and previews its `build/main.pdf`.
+Open `http://127.0.0.1:4173`. The server binds to `127.0.0.1` only.
 
-Controls:
+### Environment Variables
 
-- The `Projects` sidebar lists each project folder with a collapsible `.tex` file list. Click a `.tex` file to open it; the active project expands automatically and the active file is highlighted. The top bar shows the active project path and the editor header shows the active filename.
-- The `+` button in the `Projects` header creates a new project with a starter `main.tex`. Project-row icons add a new `.tex` file, upload a local `.tex` file, or delete the project when more than one exists; file-row trash icons delete non-`main.tex` files. New files and uploads open automatically, and duplicate names are rejected.
-- Deletions ask for confirmation. The last remaining project and `main.tex` are protected; deleting the active file opens `main.tex`, and deleting the active project loads another project. Unsaved changes are called out before deletion.
-- Switching projects or `.tex` files with unsaved edits offers `Save & Switch`, `Discard & Switch`, or `Cancel`; saving here writes the current `.tex` file without compiling.
-- `Recompile` in the PDF toolbar or `Ctrl/Cmd+Enter` saves the open `.tex` file and compiles `main.tex`, then refreshes the PDF preview. Switching files within the same project keeps the current PDF preview and zoom.
-- `Save PDF`, the download icon in the PDF toolbar, or `Ctrl/Cmd+S` saves the open `.tex` file, compiles `main.tex`, and opens a native Save dialog in Chrome/Edge (or downloads `main.pdf` in other browsers).
-- The page arrows and counter navigate the rendered PDF; the minus and plus buttons adjust preview zoom.
-- `Tab` inserts two spaces in the editor.
+- `PORT` — override the local UI port (default: `4173`).
+- `TEXSMITH_PROJECTS_DIR` — override the projects root directory (default: `./projects`).
+- `TEXSMITH_PROJECT_DIR` — override the default project path (default: `<projectsDir>/main`).
+- `TEXSMITH_COMPILE_TIMEOUT_MS` — compile timeout in milliseconds (default: `60000`).
 
-Projects are direct subfolders of `projects/`; only direct `.tex` files in each project root are listed. `main.tex` is the build entrypoint and cannot be deleted. Uploads are read as UTF-8 `.tex` files within the 2 MB request limit. Set `TEXSMITH_PROJECTS_DIR` to use another projects root.
+### Features
 
-PDF rendering uses PDF.js served locally from `node_modules/pdfjs-dist`; the UI does not load scripts from a CDN.
+- **Topbar menu bar:** `File · Edit · Insert · View · Format · Help` (including Keyboard Shortcuts, Compiler & Engine status, and About dialogs).
+- **Multi-project & folder workspace:**
+  - Create blank projects (`+`), upload an entire local folder preserving nested subfolders, or import `.zip` archives (`File → Import ZIP archive…`, 25 MB compressed / 50 MB uncompressed cap).
+  - Supports text files (`.tex`, `.bib`, `.sty`, `.cls`, `.bst`, `.def`, `.cfg`, `.txt`, `.md`, `.csv`, `.json`) and binary assets (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.pdf`, `.eps`).
+  - Rename/move and delete files, whole folders, and projects (protects only the last remaining project and the last remaining `.tex` file; `main.tex` can be deleted when another `.tex` file exists).
+  - Custom entry detection: imported projects without `main.tex` compile their actual `.tex` file directly without creating a fake `main.tex`.
+- **Collapsible icon rail:** Switch between **Files**, **Search in files**, **Outline** (`\section`–`\paragraph` and `#labels`), **History** (local `.history/` snapshots with line-by-line diff modal and restore), and **Settings** (theme, compiler engine, document font presets, auto-compile, and force restart).
+- **CodeMirror 6 editor (bundled locally, zero CDN):**
+  - LaTeX syntax highlighting, line numbers, bracket matching, code folding, autocomplete snippets, and inline diagnostic markers.
+  - Single-row formatting & insert toolbar (`Undo`, `Redo`, headings, bold, italic, inline math, 20-symbol picker, link, citation, reference, figure, list, table, search).
+  - Closeable open file tabs bar above the editor.
+  - Debounced auto-save (`700ms`) with external-modification conflict checks (`expectedMtimeMs`), plus optional background auto-compile (`1200ms`).
+- **PDF.js preview (served locally, zero CDN):**
+  - Lazy viewport-based rendering (`IntersectionObserver`) and selectable text layer.
+  - Editable page input, **Fit Width** / **Fit Page** presets, `Ctrl/Cmd+scroll` zoom, and `ResizeObserver` auto-refit.
+  - Bidirectional **SyncTeX** (`→` / `←` buttons on the center divider, plus double-click anywhere on a PDF page to jump to source).
+  - Collapsible **Output / Issues** frosted glass drawer toggled from the PDF toolbar, with compact stacked diagnostic rows and missing-package install hints.
+- **Themes & layout:** Light / Dark / System theme with frosted glass styling, draggable split-pane resizers, **Editor / Split / PDF** layout switcher, startup loading splash screen, and a **Force restart** server button with unsaved-changes confirmation.
 
-`projects/` is ignored by git so local papers and demos stay out of the repository. Set `PORT=5000 npm run ui` to use a different local port.
+### Keyboard Shortcuts
+
+- `Ctrl/Cmd+S` — Save current file
+- `Ctrl/Cmd+Enter` — Recompile project
+- `Ctrl/Cmd+F` — Find & replace in editor
+- `Ctrl/Cmd+/` — Toggle `%` line comment
+- `Ctrl/Cmd+Z` / `Ctrl/Cmd+Y` — Undo / Redo
+- `Ctrl/Cmd+Scroll` — Zoom PDF preview
+- Double-click PDF — Inverse SyncTeX jump to source line
 
 ## Safety
 
-- Shell escape is disabled (`-no-shell-escape` and `shell_escape=f`).
-- `latexmk` runs in nonstop mode and halts on the first error.
-- All generated files stay inside the project's `build/` directory.
-
-## AI workflow
-
-The compiler is intentionally separate from AI automation. An agent can edit files under `projects/<name>/`, run `texbuild`, read the log, fix errors, and compile again. Phase 2 will add the agent loop and machine-readable output on top of this CLI.
+- Bound exclusively to `127.0.0.1` (local-only tool).
+- Shell escape is disabled on every compiler engine (`-no-shell-escape` and `shell_escape=f`).
+- `latexmk` runs in `nonstopmode` so non-fatal issues (like missing images) still produce a draft PDF with warnings/errors surfaced in `Issues`.
+- Compile lock prevents concurrent builds/mutations; hung compiles are terminated by process group on timeout.
+- Strict path-traversal, dotfile, `build/`, symlink, and size protections across file, folder, asset, and ZIP import routes.
+- Atomic temp-file-and-rename writes for text files; exclusive `wx` creation for new files and assets.
+- `projects/`, `node_modules/`, and `ui/vendor/` are git-ignored.
 
 ## Tests
 
@@ -90,4 +125,4 @@ The compiler is intentionally separate from AI automation. An agent can edit fil
 npm test
 ```
 
-The tests use a fake `latexmk`, so they run without TeX Live installed.
+Runs 53 automated tests covering diagnostics parsing, `texbuild` CLI (`--json`, `--engine`, `--entry`, `--clean`), and the local UI server API (uses fake `latexmk`/`synctex`/engine binaries so tests run without TeX Live).
