@@ -2138,6 +2138,87 @@ function initSynctexControls() {
   });
 }
 
+const RAIL_STATE_KEY = 'texsmith.rail.v1';
+
+function initIconRail() {
+  const workspaceEl = document.querySelector('.workspace');
+  const rail = document.querySelector('.icon-rail');
+  const settingsEngine = document.querySelector('#settings-engine');
+  const settingsAutoCompile = document.querySelector('#settings-auto-compile');
+  if (!workspaceEl || !rail) return;
+
+  let activePanel = 'files';
+  let collapsed = false;
+  try {
+    const saved = JSON.parse(localStorage.getItem(RAIL_STATE_KEY) || 'null');
+    if (saved && typeof saved === 'object') {
+      if (typeof saved.activePanel === 'string') activePanel = saved.activePanel;
+      collapsed = Boolean(saved.collapsed);
+    }
+  } catch {
+    // Ignore invalid storage entries.
+  }
+
+  const persist = () => {
+    try {
+      localStorage.setItem(RAIL_STATE_KEY, JSON.stringify({ activePanel, collapsed }));
+    } catch {
+      // Ignore storage quota errors.
+    }
+  };
+
+  const sync = () => {
+    workspaceEl.dataset.sidebarCollapsed = String(collapsed);
+    for (const btn of rail.querySelectorAll('.rail-btn')) {
+      const isActive = !collapsed && btn.dataset.panel === activePanel;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    }
+    for (const view of document.querySelectorAll('.sidebar-view')) {
+      view.hidden = view.dataset.view !== activePanel;
+    }
+    if (settingsEngine) settingsEngine.value = compileEngine;
+    if (settingsAutoCompile) settingsAutoCompile.checked = autoCompileOnSave;
+  };
+
+  rail.addEventListener('click', (event) => {
+    const btn = event.target.closest('.rail-btn');
+    if (!btn) return;
+    const panel = btn.dataset.panel;
+    if (!collapsed && panel === activePanel) {
+      collapsed = true;
+    } else {
+      activePanel = panel;
+      collapsed = false;
+    }
+    persist();
+    sync();
+  });
+
+  settingsEngine?.addEventListener('change', () => {
+    compileEngine = settingsEngine.value;
+    saveCompilePrefs();
+    setStatus(`Engine: ${compileEngine}`);
+  });
+
+  settingsAutoCompile?.addEventListener('change', () => {
+    autoCompileOnSave = Boolean(settingsAutoCompile.checked);
+    if (autoCompileToggle) autoCompileToggle.checked = autoCompileOnSave;
+    saveCompilePrefs();
+    setStatus(autoCompileOnSave ? 'Auto-compile enabled' : 'Auto-compile disabled');
+    if (autoCompileOnSave) {
+      if (autoCompileTimer) clearTimeout(autoCompileTimer);
+      autoCompileTimer = setTimeout(() => {
+        autoCompileTimer = null;
+        runAutoCompile();
+      }, 200);
+    }
+  });
+
+  sync();
+}
+
+initIconRail();
 initSynctexControls();
 initLayoutSwitcher();
 initCompileMenu();
