@@ -1,19 +1,79 @@
 :root {
   color-scheme: light;
-  --bg: #eef1f4;
+  --bg: #f1f5f9;
   --surface: #ffffff;
-  --surface-muted: #f7f9fb;
-  --border: #d8dee6;
-  --text: #1f2933;
+  --surface-muted: #f8fafc;
+  --surface-elevated: #ffffff;
+  --surface-hover: #eef2f6;
+  --rail-bg: #f1f5f9;
+  --rail-border: #e2e8f0;
+  --rail-icon: #64748b;
+  --rail-icon-hover: #0f172a;
+  --rail-active-bg: rgba(20, 122, 61, 0.1);
+  --border: #e2e8f0;
+  --text: #0f172a;
   --muted: #64748b;
   --accent: #147a3d;
   --accent-hover: #0f6231;
+  --accent-soft: rgba(20, 122, 61, 0.11);
   --danger: #b42318;
+  --danger-soft: rgba(180, 35, 24, 0.1);
   --warning: #b54708;
-  --output-bg: #101820;
-  --output-text: #e5edf5;
+  --viewer-bg: #e5e7eb;
+  --viewer-toolbar-bg: #f8fafc;
+  --viewer-toolbar-border: #e2e8f0;
+  --viewer-toolbar-text: #334155;
+  --viewer-control-bg: #ffffff;
+  --viewer-control-hover: #eef2f6;
+  --viewer-shadow: 0 4px 20px rgba(15, 23, 42, 0.14);
+  --output-bg: #f8fafc;
+  --output-text: #1e293b;
+  --output-border: #e2e8f0;
+  --hint-color: #15803d;
+  --error-color: #b42318;
+  --warn-color: #b54708;
+  --info-color: #1d4ed8;
+  --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.14);
   --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface-muted: #1c222b;
+  --surface-elevated: #1e2630;
+  --surface-hover: #252e3a;
+  --rail-bg: #0f141b;
+  --rail-border: #212934;
+  --rail-icon: #8b949e;
+  --rail-icon-hover: #e6edf3;
+  --rail-active-bg: rgba(34, 197, 94, 0.14);
+  --border: #2a323d;
+  --text: #e6edf3;
+  --muted: #8b949e;
+  --accent: #22c55e;
+  --accent-hover: #16a34a;
+  --accent-soft: rgba(34, 197, 94, 0.15);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --warning: #fbbf24;
+  --viewer-bg: #0f141b;
+  --viewer-toolbar-bg: #1c222b;
+  --viewer-toolbar-border: #2a323d;
+  --viewer-toolbar-text: #cbd5e1;
+  --viewer-control-bg: #161b22;
+  --viewer-control-hover: #252e3a;
+  --viewer-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  --output-bg: #0f141b;
+  --output-text: #d1d9e0;
+  --output-border: #2a323d;
+  --hint-color: #86efac;
+  --error-color: #fca5a5;
+  --warn-color: #fdba74;
+  --info-color: #93c5fd;
+  --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
 
 * {
