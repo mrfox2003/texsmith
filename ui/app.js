@@ -52,6 +52,21 @@ const TREE_ICONS = {
   upload: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4" /><path d="m7 9 5-5 5 5" /><path d="M5 20h14" /></svg>',
   trash: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V4h6v3" /><path d="M6 7l1 13h10l1-13" /><path d="M10 11v5" /><path d="M14 11v5" /></svg>',
 };
+const BINARY_ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.pdf', '.eps']);
+const TEXT_FILE_EXTENSIONS = new Set(['.tex', '.bib', '.sty', '.cls', '.bst', '.def', '.cfg', '.txt', '.md', '.csv', '.json']);
+
+function fileExt(name) {
+  const dot = name.lastIndexOf('.');
+  return dot >= 0 ? name.slice(dot).toLowerCase() : '';
+}
+
+function isBinaryAsset(name) {
+  return BINARY_ASSET_EXTENSIONS.has(fileExt(name));
+}
+
+function isSupportedTextFile(name) {
+  return TEXT_FILE_EXTENSIONS.has(fileExt(name));
+}
 
 let dirty = false;
 let saving = false;
@@ -60,6 +75,7 @@ let dialogBusy = false;
 let projects = [];
 let defaultProject = '';
 const expandedProjects = new Set();
+const expandedFolders = new Set();
 let currentProject = '';
 let currentFile = 'main.tex';
 let currentDiagnostics = [];
@@ -129,7 +145,7 @@ function renderDiagnostics(items = []) {
       const row = document.createElement('button');
       row.type = 'button';
       row.className = `issue-row is-${item.severity || 'info'}`;
-      const canJump = Boolean(item.line) && (!item.file || !item.file.includes('/'));
+      const canJump = Boolean(item.line);
       if (canJump) {
         row.dataset.file = item.file || 'main.tex';
         row.dataset.line = String(item.line);
@@ -417,6 +433,78 @@ function createTreeAction({ action, project, file, label, icon, danger = false }
   return button;
 }
 
+function buildFolderTree(files) {
+  const root = { folders: new Map(), files: [] };
+  for (const relPath of files) {
+    const parts = relPath.split('/');
+    let node = root;
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      const seg = parts[i];
+      if (!node.folders.has(seg)) {
+        node.folders.set(seg, { folders: new Map(), files: [] });
+      }
+      node = node.folders.get(seg);
+    }
+    node.files.push({ name: parts[parts.length - 1], path: relPath });
+  }
+  return root;
+}
+
+function appendFolderNodes(container, projectName, node, prefix = '', depth = 0) {
+  const folderNames = [...node.folders.keys()].sort((a, b) => a.localeCompare(b));
+  for (const folderName of folderNames) {
+    const folderPath = prefix ? `${prefix}/${folderName}` : folderName;
+    const key = `${projectName}/${folderPath}`;
+    const expanded = expandedFolders.has(key);
+
+    const folderButton = document.createElement('button');
+    folderButton.type = 'button';
+    folderButton.className = 'tree-folder-button';
+    folderButton.dataset.folderKey = key;
+    folderButton.setAttribute('aria-expanded', String(expanded));
+    folderButton.style.paddingLeft = `${24 + depth * 12}px`;
+    folderButton.innerHTML = '<svg class="tree-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>';
+
+    const label = document.createElement('span');
+    label.className = 'tree-folder-name';
+    label.textContent = folderName;
+    folderButton.appendChild(label);
+    container.appendChild(folderButton);
+
+    if (expanded) {
+      appendFolderNodes(container, projectName, node.folders.get(folderName), folderPath, depth + 1);
+    }
+  }
+
+  for (const fileEntry of node.files) {
+    const fileRow = document.createElement('div');
+    fileRow.className = 'tree-file-row';
+    const active = projectName === currentProject && fileEntry.path === currentFile;
+    if (active) fileRow.classList.add('is-active');
+
+    const fileButton = document.createElement('button');
+    fileButton.type = 'button';
+    fileButton.className = isBinaryAsset(fileEntry.path) ? 'tree-file is-asset' : 'tree-file';
+    fileButton.dataset.project = projectName;
+    fileButton.dataset.file = fileEntry.path;
+    fileButton.style.paddingLeft = `${28 + depth * 12}px`;
+    fileButton.title = fileEntry.path;
+    fileButton.textContent = fileEntry.name;
+    if (active) fileButton.setAttribute('aria-current', 'true');
+    fileRow.appendChild(fileButton);
+
+    if (fileEntry.path !== 'main.tex') {
+      const actions = document.createElement('div');
+      actions.className = 'tree-file-actions';
+      actions.append(
+        createTreeAction({ action: 'delete-file', project: projectName, file: fileEntry.path, label: `Delete ${fileEntry.path}`, icon: TREE_ICONS.trash, danger: true }),
+      );
+      fileRow.appendChild(actions);
+    }
+    container.appendChild(fileRow);
+  }
+}
+
 function renderTree() {
   projectTree.replaceChildren(
     ...projects.map((project) => {
@@ -446,7 +534,7 @@ function renderTree() {
       projectActions.className = 'tree-project-actions';
       projectActions.append(
         createTreeAction({ action: 'new-file', project: project.name, label: `New file in ${project.name}`, icon: TREE_ICONS.plus }),
-        createTreeAction({ action: 'upload-file', project: project.name, label: `Upload .tex file to ${project.name}`, icon: TREE_ICONS.upload }),
+        createTreeAction({ action: 'upload-file', project: project.name, label: `Upload file to ${project.name}`, icon: TREE_ICONS.upload }),
       );
       if (projects.length > 1) {
         projectActions.appendChild(createTreeAction({ action: 'delete-project', project: project.name, label: `Delete project ${project.name}`, icon: TREE_ICONS.trash, danger: true }));
@@ -461,29 +549,10 @@ function renderTree() {
       if (expanded && project.files.length === 0) {
         const empty = document.createElement('span');
         empty.className = 'tree-empty';
-        empty.textContent = 'No .tex files';
+        empty.textContent = 'No files';
         files.appendChild(empty);
-      }
-
-      for (const file of project.files) {
-        const fileRow = document.createElement('div');
-        fileRow.className = 'tree-file-row';
-        const active = project.name === currentProject && file === currentFile;
-        if (active) fileRow.classList.add('is-active');
-
-        const fileButton = document.createElement('button');
-        fileButton.type = 'button';
-        fileButton.className = 'tree-file';
-        fileButton.dataset.project = project.name;
-        fileButton.dataset.file = file;
-        fileButton.textContent = file;
-        if (active) fileButton.setAttribute('aria-current', 'true');
-        fileRow.appendChild(fileButton);
-
-        if (file !== 'main.tex') {
-          fileRow.appendChild(createTreeAction({ action: 'delete-file', project: project.name, file, label: `Delete ${file}`, icon: TREE_ICONS.trash, danger: true }));
-        }
-        files.appendChild(fileRow);
+      } else if (expanded) {
+        appendFolderNodes(files, project.name, buildFolderTree(project.files));
       }
 
       projectRow.appendChild(files);
@@ -500,6 +569,10 @@ function setActiveDocument(data) {
   projectPath.title = label;
   editorTitle.textContent = currentFile;
   expandedProjects.add(currentProject);
+  const parts = currentFile.split('/');
+  for (let i = 1; i < parts.length; i += 1) {
+    expandedFolders.add(`${currentProject}/${parts.slice(0, i).join('/')}`);
+  }
 
   let project = projects.find((item) => item.name === currentProject);
   if (!project) {
@@ -950,6 +1023,18 @@ projectTree.addEventListener('click', async (event) => {
     return;
   }
 
+  const folderButton = event.target.closest('.tree-folder-button');
+  if (folderButton) {
+    const key = folderButton.dataset.folderKey;
+    if (expandedFolders.has(key)) {
+      expandedFolders.delete(key);
+    } else {
+      expandedFolders.add(key);
+    }
+    renderTree();
+    return;
+  }
+
   const projectButton = event.target.closest('.tree-project-button');
   if (projectButton) {
     const projectName = projectButton.dataset.project;
@@ -964,6 +1049,11 @@ projectTree.addEventListener('click', async (event) => {
 
   const fileButton = event.target.closest('.tree-file');
   if (!fileButton) return;
+  if (isBinaryAsset(fileButton.dataset.file)) {
+    const assetUrl = `/api/asset?project=${encodeURIComponent(fileButton.dataset.project)}&file=${encodeURIComponent(fileButton.dataset.file)}`;
+    window.open(assetUrl, '_blank', 'noopener');
+    return;
+  }
   await requestSwitch({ project: fileButton.dataset.project, file: fileButton.dataset.file });
 });
 newProjectButton.addEventListener('click', () => {
