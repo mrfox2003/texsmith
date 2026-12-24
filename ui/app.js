@@ -1197,7 +1197,20 @@ function closeUnsavedDialog() {
 
 function openUnsavedDialog(target) {
   pendingTarget = target;
-  if (target.forceReload) {
+  discardSwitchButton.hidden = false;
+  saveSwitchButton.textContent = 'Save & Switch';
+  discardSwitchButton.textContent = 'Discard & Switch';
+  if (target.restart) {
+    if (dirty) {
+      unsavedMessage.textContent = `You have unsaved changes in ${currentFile}. Save them before restarting the server?`;
+      saveSwitchButton.textContent = 'Save & Restart';
+      discardSwitchButton.textContent = 'Discard & Restart';
+    } else {
+      unsavedMessage.textContent = 'Restart the TeXsmith server and hard-reload the page?';
+      saveSwitchButton.textContent = 'Restart';
+      discardSwitchButton.hidden = true;
+    }
+  } else if (target.forceReload) {
     unsavedMessage.textContent = `${currentFile} changed on disk. Save your local changes or discard them to reload the disk version?`;
   } else {
     const targetLabel = target.project === currentProject ? target.file : `${target.project}/${target.file}`;
@@ -1210,6 +1223,11 @@ function openUnsavedDialog(target) {
 async function saveAndSwitch() {
   const target = pendingTarget;
   if (!target) return;
+  if (target.restart) {
+    closeUnsavedDialog();
+    await performRestart({ saveFirst: dirty });
+    return;
+  }
   setDialogBusy(true);
   try {
     await saveCurrentSource();
@@ -1228,6 +1246,12 @@ async function saveAndSwitch() {
 async function discardAndSwitch() {
   const target = pendingTarget;
   if (!target) return;
+  if (target.restart) {
+    setDirty(false);
+    closeUnsavedDialog();
+    await performRestart({ saveFirst: false });
+    return;
+  }
   setDirty(false);
   closeUnsavedDialog();
   await switchTo(target);
@@ -2894,6 +2918,7 @@ function initAppMenubar() {
       await compileProject();
     },
     'save-pdf': () => savePdf(),
+    'force-restart': () => forceRestartServer(),
     undo: () => editorApi?.undo?.(),
     redo: () => editorApi?.redo?.(),
     find: () => editorApi?.openSearch?.(),
@@ -2998,6 +3023,58 @@ function initAppMenubar() {
   });
 }
 
+function forceRestartServer() {
+  if (compiling) {
+    setStatus('Compile running', 'error');
+    setOutput('Wait for the current compile to finish before restarting.');
+    return;
+  }
+  openUnsavedDialog({ restart: true });
+}
+
+async function performRestart({ saveFirst = false } = {}) {
+  clearAutoTimers();
+  setBusy(true);
+  setStatus('Restarting...', 'busy');
+  try {
+    if (saveFirst && dirty && currentProject && currentFile) {
+      await saveCurrentSource();
+      setDirty(false);
+    }
+    await request('/api/restart', { method: 'POST' });
+  } catch (error) {
+    setBusy(false);
+    setStatus('Restart failed', 'error');
+    setOutput(error.message);
+    return;
+  }
+
+  // Wait for the fresh server instance to come back up, then hard-reload.
+  const started = Date.now();
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  while (Date.now() - started < 10_000) {
+    try {
+      const response = await fetch(`/api/engines?t=${Date.now()}`, { cache: 'no-store' });
+      if (response.ok) {
+        window.location.replace(`/?r=${Date.now()}`);
+        return;
+      }
+    } catch {
+      // Server still restarting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  setBusy(false);
+  setStatus('Restart timeout', 'error');
+  setOutput('Server did not respond in time. Run npm run ui manually.');
+}
+
+function initForceRestartButtons() {
+  document.querySelector('#force-restart-button')?.addEventListener('click', forceRestartServer);
+  document.querySelector('#settings-restart-button')?.addEventListener('click', forceRestartServer);
+}
+
+initForceRestartButtons();
 initAppMenubar();
 initThemeToggle();
 initEngineAvailability();

@@ -686,6 +686,7 @@ export function createUiServer({
   pdfjsDir = PDFJS_DIR,
   env = process.env,
   compileTimeoutMs = parseTimeoutMs(env.TEXSMITH_COMPILE_TIMEOUT_MS),
+  onRestart = null,
 } = {}) {
   const resolvedProjectsDir = path.resolve(projectsDir);
   const resolvedProjectDir = path.resolve(projectDir);
@@ -1328,6 +1329,20 @@ export function createUiServer({
       return;
     }
 
+    if (pathname === '/api/restart' && method === 'POST') {
+      if (compiling) {
+        sendJson(res, 409, { ok: false, error: 'Cannot restart while a compile is running.' });
+        return;
+      }
+      if (typeof onRestart !== 'function') {
+        sendJson(res, 501, { ok: false, error: 'Restart is only supported when running ui-server.mjs directly.' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, restarting: true });
+      setTimeout(() => onRestart(), 80);
+      return;
+    }
+
     sendJson(res, 404, { ok: false, error: 'Not found' });
   }
 
@@ -1356,7 +1371,21 @@ if (isDirectRun) {
     console.error(`texsmith: Invalid PORT: ${rawPort}`);
     process.exitCode = 2;
   } else {
-    const server = createUiServer();
+    const server = createUiServer({
+      onRestart: () => {
+        server.closeAllConnections?.();
+        server.close(() => {
+          const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], {
+            cwd: ROOT_DIR,
+            env: process.env,
+            stdio: 'inherit',
+            detached: true,
+          });
+          child.unref();
+          process.exit(0);
+        });
+      },
+    });
     server.on('error', (error) => {
       console.error(`texsmith: Could not start UI server: ${error.message}`);
       process.exitCode = 1;
