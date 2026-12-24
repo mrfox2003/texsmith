@@ -253,6 +253,116 @@ function syncEditorDiagnostics() {
   editorApi?.setDiagnosticsForFile(currentDiagnostics, currentFile);
 }
 
+let autoSaveTimer = null;
+let autoCompileTimer = null;
+let autoCompileQueued = false;
+const AUTO_SAVE_DELAY_MS = 700;
+const AUTO_COMPILE_DELAY_MS = 1200;
+
+function clearAutoTimers() {
+  if (autoSaveTimer) {
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+  }
+  if (autoCompileTimer) {
+    clearTimeout(autoCompileTimer);
+    autoCompileTimer = null;
+  }
+  autoCompileQueued = false;
+}
+
+async function runAutoSave() {
+  if (!currentProject || !dirty || saving || compiling) return;
+  const savedProject = currentProject;
+  const savedFile = currentFile;
+  const snapshot = getEditorValue();
+  try {
+    const data = await request(
+      `/api/project?project=${encodeURIComponent(savedProject)}&file=${encodeURIComponent(savedFile)}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: snapshot, expectedMtimeMs: currentFileMtimeMs }),
+      },
+    );
+    if (savedProject !== currentProject || savedFile !== currentFile) return;
+    if (data?.mtimeMs !== undefined) currentFileMtimeMs = data.mtimeMs;
+    if (getEditorValue() === snapshot) {
+      setDirty(false);
+      if (!compiling) setStatus('Saved', 'success');
+    }
+  } catch (error) {
+    if (savedProject !== currentProject || savedFile !== currentFile) return;
+    setStatus(error.message.includes('modified on disk') ? 'Changed on disk' : 'Auto-save failed', 'error');
+    setOutput(error.message);
+  }
+}
+
+async function runAutoCompile() {
+  if (!autoCompileOnSave || !currentProject || saving) return;
+  if (compiling) {
+    autoCompileQueued = true;
+    return;
+  }
+  const targetProject = currentProject;
+  const targetFile = currentFile;
+  const snapshot = getEditorValue();
+  compiling = true;
+  autoCompileQueued = false;
+  setStatus('Compiling...', 'busy');
+  try {
+    const data = await request('/api/compile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project: targetProject, file: targetFile, source: snapshot, engine: compileEngine }),
+    });
+    if (targetProject !== currentProject) return;
+    if (targetFile === currentFile && getEditorValue() === snapshot) {
+      setDirty(false);
+    }
+    setOutput(data.output || (data.ok ? 'Compiled successfully.' : 'Compilation failed.'));
+    renderDiagnostics(data.diagnostics);
+    if (data.durationMs != null) {
+      buildMeta.textContent = `${(data.durationMs / 1000).toFixed(2)}s`;
+      buildMeta.hidden = false;
+    }
+    if (data.ok) {
+      const rendered = await loadPdf({ fitWidth: !pdfDocument });
+      setStatus(rendered ? 'Compiled' : 'PDF load failed', rendered ? 'success' : 'error');
+    } else {
+      setOutputTab(currentDiagnostics.length ? 'issues' : 'output');
+      setStatus('Compile failed', 'error');
+    }
+  } catch (error) {
+    if (targetProject === currentProject) {
+      setStatus('Compile failed', 'error');
+      setOutput(error.message);
+    }
+  } finally {
+    compiling = false;
+    if (autoCompileQueued && autoCompileOnSave) {
+      autoCompileQueued = false;
+      runAutoCompile();
+    }
+  }
+}
+
+function scheduleAutoSaveAndCompile() {
+  if (autoSaveTimer) clearTimeout(autoSaveTimer);
+  autoSaveTimer = setTimeout(() => {
+    autoSaveTimer = null;
+    runAutoSave();
+  }, AUTO_SAVE_DELAY_MS);
+
+  if (autoCompileOnSave) {
+    if (autoCompileTimer) clearTimeout(autoCompileTimer);
+    autoCompileTimer = setTimeout(() => {
+      autoCompileTimer = null;
+      runAutoCompile();
+    }, AUTO_COMPILE_DELAY_MS);
+  }
+}
+
 async function initEditor() {
   const { createLatexEditor } = await import('/vendor/codemirror.mjs');
   editorApi = createLatexEditor(editorHost, {
@@ -260,6 +370,7 @@ async function initEditor() {
     onChange: () => {
       setDirty(true);
       setStatus('Unsaved changes');
+      scheduleAutoSaveAndCompile();
     },
     onSave: () => {
       if (!unsavedDialog.open && !inputDialog.open && !confirmDialog.open) {
@@ -842,6 +953,7 @@ function preferredProjectName() {
 }
 
 async function loadProject(projectName, fileName = 'main.tex') {
+  clearAutoTimers();
   const params = new URLSearchParams();
   if (projectName) params.set('project', projectName);
   if (fileName) params.set('file', fileName);
@@ -1879,6 +1991,17 @@ function initCompileMenu() {
     autoCompileOnSave = Boolean(autoCompileToggle.checked);
     saveCompilePrefs();
     setStatus(autoCompileOnSave ? 'Auto-compile enabled' : 'Auto-compile disabled');
+    if (autoCompileOnSave) {
+      if (autoCompileTimer) clearTimeout(autoCompileTimer);
+      autoCompileTimer = setTimeout(() => {
+        autoCompileTimer = null;
+        runAutoCompile();
+      }, 200);
+    } else if (autoCompileTimer) {
+      clearTimeout(autoCompileTimer);
+      autoCompileTimer = null;
+      autoCompileQueued = false;
+    }
   });
 
   document.addEventListener('click', (event) => {
