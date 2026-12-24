@@ -126,3 +126,9 @@ npm test
 ```
 
 Runs 53 automated tests covering diagnostics parsing, `texbuild` CLI (`--json`, `--engine`, `--entry`, `--clean`), and the local UI server API (uses fake `latexmk`/`synctex`/engine binaries so tests run without TeX Live).
+
+## Developer
+
+- **Name:** Niranjan BR
+- **GitHub:** [@mrfox2003](https://github.com/mrfox2003)
+- **Repository:** https://github.com/mrfox2003/texsmith
