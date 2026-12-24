@@ -2218,6 +2218,137 @@ function initIconRail() {
   sync();
 }
 
+async function jumpToFileAndLine(file, line) {
+  const targetLine = Number(line);
+  if (!Number.isFinite(targetLine)) return;
+  if (file === currentFile) {
+    jumpToEditorLine(targetLine);
+    return;
+  }
+  pendingJumpLine = targetLine;
+  await requestSwitch({ project: currentProject, file });
+}
+
+function initSearchAndOutline() {
+  const searchForm = document.querySelector('#project-search-form');
+  const searchInput = document.querySelector('#project-search-input');
+  const searchResults = document.querySelector('#project-search-results');
+  const outlineList = document.querySelector('#project-outline-list');
+  const refreshOutlineBtn = document.querySelector('#refresh-outline-button');
+
+  const runSearch = async () => {
+    if (!currentProject || !searchInput || !searchResults) return;
+    const q = searchInput.value.trim();
+    if (!q) {
+      searchResults.innerHTML = '<p class="sidebar-placeholder">Type to search across all project text files.</p>';
+      return;
+    }
+    try {
+      const params = new URLSearchParams({ project: currentProject, q });
+      const data = await request(`/api/search?${params}`);
+      if (!data.results.length) {
+        searchResults.innerHTML = '<p class="sidebar-placeholder">No matches found.</p>';
+        return;
+      }
+      searchResults.replaceChildren(
+        ...data.results.map((hit) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'sidebar-result-item';
+          btn.dataset.file = hit.file;
+          btn.dataset.line = String(hit.line);
+
+          const meta = document.createElement('span');
+          meta.className = 'sidebar-result-meta';
+          meta.textContent = `${hit.file}:${hit.line}`;
+
+          const text = document.createElement('span');
+          text.className = 'sidebar-result-text';
+          text.textContent = hit.text;
+
+          btn.append(meta, text);
+          return btn;
+        }),
+      );
+    } catch (error) {
+      searchResults.innerHTML = '';
+      const msg = document.createElement('p');
+      msg.className = 'sidebar-placeholder';
+      msg.textContent = error.message;
+      searchResults.appendChild(msg);
+    }
+  };
+
+  const loadOutline = async () => {
+    if (!currentProject || !outlineList) return;
+    try {
+      const data = await request(`/api/outline?project=${encodeURIComponent(currentProject)}`);
+      if (!data.items.length) {
+        outlineList.innerHTML = '<p class="sidebar-placeholder">No headings or labels found.</p>';
+        return;
+      }
+      outlineList.replaceChildren(
+        ...data.items.map((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = item.kind === 'label' ? 'outline-item is-label' : 'outline-item';
+          btn.style.paddingLeft = `${10 + Math.max(0, (item.level || 0) - 1) * 12}px`;
+          btn.dataset.file = item.file;
+          btn.dataset.line = String(item.line);
+          btn.title = `${item.file}:${item.line}`;
+
+          const title = document.createElement('span');
+          title.className = 'outline-title';
+          title.textContent = item.kind === 'label' ? `# ${item.title}` : item.title;
+
+          const file = document.createElement('span');
+          file.className = 'outline-file';
+          file.textContent = item.file === currentFile ? `:${item.line}` : item.file;
+
+          btn.append(title, file);
+          return btn;
+        }),
+      );
+    } catch (error) {
+      outlineList.innerHTML = '';
+      const msg = document.createElement('p');
+      msg.className = 'sidebar-placeholder';
+      msg.textContent = error.message;
+      outlineList.appendChild(msg);
+    }
+  };
+
+  searchForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    runSearch();
+  });
+
+  let searchTimer = null;
+  searchInput?.addEventListener('input', () => {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(runSearch, 250);
+  });
+
+  searchResults?.addEventListener('click', (event) => {
+    const btn = event.target.closest('.sidebar-result-item');
+    if (!btn) return;
+    jumpToFileAndLine(btn.dataset.file, btn.dataset.line);
+  });
+
+  outlineList?.addEventListener('click', (event) => {
+    const btn = event.target.closest('.outline-item');
+    if (!btn) return;
+    jumpToFileAndLine(btn.dataset.file, btn.dataset.line);
+  });
+
+  refreshOutlineBtn?.addEventListener('click', loadOutline);
+  document.querySelector('.icon-rail')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('.rail-btn');
+    if (btn?.dataset.panel === 'outline') loadOutline();
+  });
+}
+
+initSearchAndOutline();
 initIconRail();
 initSynctexControls();
 initLayoutSwitcher();
