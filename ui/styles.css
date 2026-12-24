@@ -415,6 +415,42 @@ textarea {
   font-size: 10.5px;
 }
 
+.history-dialog {
+  width: min(760px, calc(100vw - 32px));
+}
+
+.history-diff {
+  max-height: 55vh;
+  margin: 10px 0 16px;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.diff-add {
+  display: block;
+  background: rgba(34, 197, 94, 0.16);
+  color: #bbf7d0;
+}
+
+.diff-del {
+  display: block;
+  background: rgba(239, 68, 68, 0.18);
+  color: #fecaca;
+}
+
+.diff-ctx {
+  display: block;
+  color: #cbd5e1;
+}
+
 .sidebar-settings {
   display: flex;
   flex-direction: column;

@@ -2348,6 +2348,177 @@ function initSearchAndOutline() {
   });
 }
 
+function buildLineDiff(beforeText, afterText) {
+  const a = beforeText.split('\n');
+  const b = afterText.split('\n');
+  const m = a.length;
+  const n = b.length;
+  // Fall back to full replace display for very large files.
+  if (m * n > 250_000) {
+    return [
+      ...a.map((line) => ({ type: 'del', text: line })),
+      ...b.map((line) => ({ type: 'add', text: line })),
+    ];
+  }
+  const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+  for (let i = m - 1; i >= 0; i -= 1) {
+    for (let j = n - 1; j >= 0; j -= 1) {
+      dp[i][j] = a[i] === b[j]
+        ? dp[i + 1][j + 1] + 1
+        : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const ops = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) {
+      ops.push({ type: 'ctx', text: a[i] });
+      i += 1;
+      j += 1;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      ops.push({ type: 'del', text: a[i] });
+      i += 1;
+    } else {
+      ops.push({ type: 'add', text: b[j] });
+      j += 1;
+    }
+  }
+  while (i < m) ops.push({ type: 'del', text: a[i++] });
+  while (j < n) ops.push({ type: 'add', text: b[j++] });
+  return ops;
+}
+
+function initHistoryPanel() {
+  const listEl = document.querySelector('#project-history-list');
+  const saveBtn = document.querySelector('#save-snapshot-button');
+  const refreshBtn = document.querySelector('#refresh-history-button');
+  const dialog = document.querySelector('#history-dialog');
+  const metaEl = document.querySelector('#history-dialog-meta');
+  const diffEl = document.querySelector('#history-diff');
+  const closeBtn = document.querySelector('#history-close');
+  const restoreBtn = document.querySelector('#history-restore');
+  if (!listEl || !dialog) return;
+
+  let activeSnapshotId = null;
+
+  const loadHistory = async () => {
+    if (!currentProject || !currentFile) return;
+    try {
+      const params = new URLSearchParams({ project: currentProject, file: currentFile });
+      const data = await request(`/api/history?${params}`);
+      if (!data.snapshots.length) {
+        listEl.innerHTML = '<p class="sidebar-placeholder">No snapshots yet for this file. Click + to save one.</p>';
+        return;
+      }
+      listEl.replaceChildren(
+        ...data.snapshots.map((snap) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'sidebar-result-item';
+          btn.dataset.snapshotId = snap.id;
+
+          const meta = document.createElement('span');
+          meta.className = 'sidebar-result-meta';
+          const when = snap.createdAt ? new Date(snap.createdAt).toLocaleString() : snap.id;
+          meta.textContent = when;
+
+          const label = document.createElement('span');
+          label.className = 'sidebar-result-text';
+          label.textContent = snap.label || 'Snapshot';
+
+          btn.append(label, meta);
+          return btn;
+        }),
+      );
+    } catch (error) {
+      listEl.innerHTML = '';
+      const msg = document.createElement('p');
+      msg.className = 'sidebar-placeholder';
+      msg.textContent = error.message;
+      listEl.appendChild(msg);
+    }
+  };
+
+  saveBtn?.addEventListener('click', async () => {
+    if (!currentProject || !currentFile || saving || compiling) return;
+    try {
+      if (dirty) await saveCurrentSource();
+      await request('/api/history', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project: currentProject, file: currentFile, label: 'Manual snapshot' }),
+      });
+      setStatus('Snapshot saved', 'success');
+      await loadHistory();
+    } catch (error) {
+      setStatus('Snapshot failed', 'error');
+      setOutput(error.message);
+    }
+  });
+
+  refreshBtn?.addEventListener('click', loadHistory);
+
+  listEl.addEventListener('click', async (event) => {
+    const btn = event.target.closest('[data-snapshot-id]');
+    if (!btn) return;
+    const id = btn.dataset.snapshotId;
+    try {
+      const params = new URLSearchParams({ project: currentProject, file: currentFile, id });
+      const data = await request(`/api/history?${params}`);
+      activeSnapshotId = id;
+      const snap = data.snapshot;
+      metaEl.textContent = `${currentFile} — ${snap.label || 'Snapshot'} (${new Date(snap.createdAt).toLocaleString()})`;
+      const ops = buildLineDiff(getEditorValue(), snap.source || '');
+      diffEl.replaceChildren(
+        ...ops.map((op) => {
+          const span = document.createElement('span');
+          span.className = op.type === 'add' ? 'diff-add' : op.type === 'del' ? 'diff-del' : 'diff-ctx';
+          const prefix = op.type === 'add' ? '+ ' : op.type === 'del' ? '- ' : '  ';
+          span.textContent = `${prefix}${op.text}`;
+          return span;
+        }),
+      );
+      dialog.showModal();
+    } catch (error) {
+      setStatus('Load failed', 'error');
+      setOutput(error.message);
+    }
+  });
+
+  closeBtn?.addEventListener('click', () => {
+    activeSnapshotId = null;
+    if (dialog.open) dialog.close();
+  });
+
+  restoreBtn?.addEventListener('click', async () => {
+    if (!activeSnapshotId || saving || compiling) return;
+    try {
+      const data = await request('/api/history/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project: currentProject, file: currentFile, id: activeSnapshotId }),
+      });
+      setEditorValue(data.source);
+      currentFileMtimeMs = data.mtimeMs ?? null;
+      setDirty(false);
+      setStatus('Snapshot restored', 'success');
+      if (dialog.open) dialog.close();
+      activeSnapshotId = null;
+      await loadHistory();
+    } catch (error) {
+      setStatus('Restore failed', 'error');
+      setOutput(error.message);
+    }
+  });
+
+  document.querySelector('.icon-rail')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('.rail-btn');
+    if (btn?.dataset.panel === 'history') loadHistory();
+  });
+}
+
+initHistoryPanel();
 initSearchAndOutline();
 initIconRail();
 initSynctexControls();
