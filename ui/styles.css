@@ -2099,3 +2099,235 @@ body {
   border-color: var(--accent);
   color: #ffffff;
 }
+
+/* ===== Theme-aware Redesign Layer: Editor Tabs, Toolbar, PDF Viewer & Dialogs ===== */
+
+.editor-tabs-header {
+  background: var(--surface-elevated);
+  border-bottom: 1px solid var(--border);
+}
+
+.file-tab {
+  border-right-color: var(--border);
+  color: var(--muted);
+}
+
+.file-tab:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.file-tab.is-active {
+  background: var(--surface);
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.file-tab-close {
+  opacity: 0.45;
+  transition: opacity 0.12s ease, background-color 0.12s ease;
+}
+
+.file-tab:hover .file-tab-close,
+.file-tab.is-active .file-tab-close {
+  opacity: 1;
+}
+
+.file-tab-close:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.editor-toolbar {
+  flex-wrap: nowrap;
+  gap: 1px;
+  min-height: 32px;
+  padding: 2px 6px;
+  background: var(--surface-elevated);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: none;
+}
+
+.editor-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.ed-btn {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  color: var(--muted);
+}
+
+.ed-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.ed-divider {
+  margin: 0 2px;
+  background: var(--border);
+}
+
+.ed-popover,
+.toolbar-popover {
+  background: var(--surface-elevated);
+  border-color: var(--border);
+  color: var(--text);
+  box-shadow: var(--shadow-popover);
+}
+
+.ed-menu-item:hover,
+.toolbar-menu-item:hover {
+  background: var(--surface-hover);
+}
+
+.preview-pane {
+  background: var(--viewer-bg);
+}
+
+.pdf-toolbar {
+  background: var(--viewer-toolbar-bg);
+  color: var(--viewer-toolbar-text);
+  border-bottom: 1px solid var(--viewer-toolbar-border);
+}
+
+.toolbar-divider {
+  background: var(--border);
+}
+
+.toolbar-icon-button,
+.toolbar-tab-button {
+  color: var(--viewer-toolbar-text);
+}
+
+.toolbar-icon-button:hover:not(:disabled),
+.toolbar-tab-button:hover:not(:disabled) {
+  background: var(--viewer-control-hover);
+  color: var(--text);
+}
+
+.toolbar-icon-button.is-active,
+.toolbar-tab-button.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.pdf-counter {
+  background: var(--viewer-control-bg);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.pdf-page-input {
+  color: var(--text);
+}
+
+.pdf-zoom {
+  color: var(--viewer-toolbar-text);
+}
+
+.issues-badge-corner {
+  box-shadow: 0 0 0 1.5px var(--viewer-toolbar-bg);
+}
+
+.preview,
+.pdf-pages {
+  background: var(--viewer-bg);
+  scrollbar-color: var(--border) var(--viewer-bg);
+}
+
+.pdf-page-slot {
+  box-shadow: var(--viewer-shadow);
+}
+
+.empty-state {
+  color: var(--muted);
+}
+
+.output-panel,
+.output,
+.issues-list {
+  background: var(--output-bg);
+  color: var(--output-text);
+}
+
+.output-panel {
+  border-top: 1px solid var(--output-border);
+}
+
+.issue-row {
+  border-bottom-color: var(--border);
+  color: var(--output-text);
+}
+
+.issue-row:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.issue-row.is-error .issue-severity {
+  color: var(--error-color);
+}
+
+.issue-row.is-warning .issue-severity {
+  color: var(--warn-color);
+}
+
+.issue-row.is-info .issue-severity {
+  color: var(--info-color);
+}
+
+.issue-location {
+  color: var(--muted);
+}
+
+.issue-hint {
+  color: var(--hint-color);
+}
+
+.dialog {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--text);
+  box-shadow: var(--shadow-popover);
+}
+
+.dialog-input {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.history-diff {
+  background: var(--output-bg);
+  border-color: var(--border);
+  color: var(--output-text);
+}
+
+:root:not([data-theme="dark"]) .diff-add {
+  background: rgba(20, 122, 61, 0.12);
+  color: #14532d;
+}
+
+:root:not([data-theme="dark"]) .diff-del {
+  background: rgba(180, 35, 24, 0.12);
+  color: #7f1d1d;
+}
+
+:root:not([data-theme="dark"]) .diff-ctx {
+  color: #475569;
+}
+
+.settings-select {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.sidebar-search-input {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
