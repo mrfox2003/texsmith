@@ -3095,6 +3095,11 @@ function initAppMenubar() {
     'help-about': () => openHelp('About TeXsmith', `
       <p><strong>TeXsmith</strong> — Local-first LaTeX studio.</p>
       <p class="muted">Runs entirely offline on <code>127.0.0.1</code> with <code>-no-shell-escape</code> enabled on every compiler engine.</p>
+      <div class="shortcut-grid" style="margin-top:12px">
+        <strong>Developer</strong><span>Niranjan BR</span>
+        <strong>GitHub</strong><a href="https://github.com/mrfox2003" target="_blank" rel="noopener noreferrer">@mrfox2003</a>
+        <strong>Repository</strong><a href="https://github.com/mrfox2003/texsmith" target="_blank" rel="noopener noreferrer">github.com/mrfox2003/texsmith</a>
+      </div>
     `),
   };
 
