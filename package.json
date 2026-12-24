@@ -14,7 +14,9 @@
     "postinstall": "npm run build:editor",
     "app": "tauri dev",
     "build:app": "npm run prepare:tauri-runtime && tauri build",
-    "prepare:tauri-runtime": "node scripts/prepare-tauri-runtime.mjs"
+    "prepare:tauri-runtime": "node scripts/prepare-tauri-runtime.mjs",
+    "version:sync": "node scripts/sync-version.mjs",
+    "version:check": "node scripts/sync-version.mjs --check"
   },
   "engines": {
     "node": ">=20"

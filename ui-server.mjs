@@ -815,6 +815,27 @@ const WINDOWS_TEX_INSTALL_CMD =
 const LINUX_TEX_INSTALL_CMD =
   'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-science texlive-publishers texlive-bibtex-extra texlive-lang-english texlive-xetex texlive-luatex latexmk';
 
+function readAppVersion() {
+  for (const candidate of [
+    path.join(ROOT_DIR, 'VERSION'),
+    path.join(ROOT_DIR, 'package.json'),
+  ]) {
+    try {
+      const raw = readFileSync(candidate, 'utf8').trim();
+      if (candidate.endsWith('VERSION') && raw) return raw;
+      if (candidate.endsWith('package.json')) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.version === 'string' && parsed.version.trim()) {
+          return parsed.version.trim();
+        }
+      }
+    } catch {
+      // Try next fallback.
+    }
+  }
+  return '0.0.0';
+}
+
 function texInstallInfo(platform = process.platform) {
   if (platform === 'win32') {
     return {
@@ -1212,6 +1233,11 @@ export function createUiServer({
     if (method === 'GET' && pathname === '/favicon.ico') {
       res.writeHead(204);
       res.end();
+      return;
+    }
+
+    if (pathname === '/api/version' && method === 'GET') {
+      sendJson(res, 200, { ok: true, version: readAppVersion() });
       return;
     }
 

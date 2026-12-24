@@ -877,6 +877,12 @@ test('reports installed compiler engines via GET /api/engines', async (t) => {
   assert.equal(typeof data.canAutoInstall, 'boolean');
   assert.equal(typeof data.installCommand, 'string');
 
+  const versionRes = await fetch(`${baseUrl}/api/version`);
+  assert.equal(versionRes.status, 200);
+  const versionData = await versionRes.json();
+  assert.equal(versionData.ok, true);
+  assert.equal(versionData.version, readFileSync(path.join(process.cwd(), 'VERSION'), 'utf8').trim());
+
   const statusRes = await fetch(`${baseUrl}/api/install-tex/status`);
   assert.equal(statusRes.status, 200);
   const statusData = await statusRes.json();

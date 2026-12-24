@@ -3339,8 +3339,16 @@ function initAppMenubar() {
         openHelp('Compiler & engines', `<p>${error.message}</p>`);
       }
     },
-    'help-about': () => {
-      const APP_VERSION = '0.1.0';
+    'help-about': async () => {
+      let appVersion = '0.1.0';
+      try {
+        const vData = await request('/api/version');
+        if (typeof vData?.version === 'string' && vData.version.trim()) {
+          appVersion = vData.version.trim();
+        }
+      } catch {
+        // Keep fallback version if endpoint is unavailable.
+      }
       const checkBtn = document.createElement('button');
       checkBtn.id = 'about-check-updates';
       checkBtn.className = 'button button-secondary';
@@ -3351,7 +3359,7 @@ function initAppMenubar() {
         <div class="about-hero">
           <img class="about-logo" src="/logo.png" alt="TeXsmith" width="44" height="44" />
           <div>
-            <div class="about-name">TeXsmith <span class="about-version">v${APP_VERSION}</span></div>
+            <div class="about-name">TeXsmith <span class="about-version">v${appVersion}</span></div>
             <div class="about-tagline">Local-first LaTeX authoring studio</div>
           </div>
         </div>
@@ -3389,13 +3397,13 @@ function initAppMenubar() {
           }
           const data = await res.json();
           const latest = String(data.tag_name || '').replace(/^v/i, '');
-          if (latest && latest !== APP_VERSION) {
+          if (latest && latest !== appVersion) {
             const url = data.html_url || 'https://github.com/mrfox2003/texsmith/releases';
             if (statusEl) {
               statusEl.innerHTML = `Update available: <strong>v${latest}</strong> — <a href="${url}" target="_blank" rel="noopener noreferrer">Download</a>`;
             }
           } else {
-            if (statusEl) statusEl.textContent = `You're up to date (v${APP_VERSION}).`;
+            if (statusEl) statusEl.textContent = `You're up to date (v${appVersion}).`;
           }
         } catch {
           if (statusEl) statusEl.textContent = 'Offline — could not reach GitHub.';
