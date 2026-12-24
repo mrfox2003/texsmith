@@ -34,6 +34,12 @@
   --warn-color: #b54708;
   --info-color: #1d4ed8;
   --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.14);
+  --glass-bg: rgba(248, 250, 252, 0.72);
+  --glass-popover-bg: rgba(255, 255, 255, 0.78);
+  --glass-sidebar-bg: rgba(255, 255, 255, 0.62);
+  --ambient-glow: radial-gradient(circle at 12% 0%, rgba(20, 122, 61, 0.14), transparent 38%),
+    radial-gradient(circle at 82% 8%, rgba(59, 130, 246, 0.10), transparent 36%),
+    radial-gradient(circle at 4% 92%, rgba(16, 185, 129, 0.10), transparent 34%);
   --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 }
@@ -74,6 +80,12 @@
   --warn-color: #fdba74;
   --info-color: #93c5fd;
   --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55);
+  --glass-bg: rgba(22, 27, 34, 0.70);
+  --glass-popover-bg: rgba(30, 38, 48, 0.78);
+  --glass-sidebar-bg: rgba(22, 27, 34, 0.62);
+  --ambient-glow: radial-gradient(circle at 12% 0%, rgba(34, 197, 94, 0.22), transparent 38%),
+    radial-gradient(circle at 82% 8%, rgba(56, 189, 248, 0.16), transparent 36%),
+    radial-gradient(circle at 4% 92%, rgba(16, 185, 129, 0.14), transparent 34%);
 }
 
 * {
@@ -2330,4 +2342,119 @@ body {
   background: var(--surface);
   border-color: var(--border);
   color: var(--text);
+}
+
+/* ===== Frosted Glass Blur ===== */
+
+.app {
+  background-color: var(--bg);
+  background-image: var(--ambient-glow);
+}
+
+.workspace {
+  background: transparent;
+}
+
+.icon-rail {
+  background: var(--glass-sidebar-bg);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+}
+
+.sidebar {
+  background: var(--glass-sidebar-bg);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+}
+
+.sidebar .pane-header {
+  background: transparent;
+}
+
+.preview-pane {
+  position: relative;
+  grid-template-rows: minmax(120px, 1fr);
+}
+
+.preview-pane.is-output-open {
+  grid-template-rows: minmax(120px, 1fr);
+}
+
+.pdf-toolbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: var(--glass-bg);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border-bottom: 1px solid var(--viewer-toolbar-border);
+}
+
+.pdf-pages {
+  padding-top: 58px;
+}
+
+.preview-pane.is-output-open .pdf-pages {
+  padding-bottom: calc(var(--output-height, 180px) + 24px);
+}
+
+.preview-pane #resizer-output {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--output-height, 180px);
+  height: 5px;
+  z-index: 12;
+}
+
+.preview-pane .output-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--output-height, 180px);
+  z-index: 11;
+  background: var(--glass-bg);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+
+.preview-pane .output,
+.preview-pane .issues-list {
+  background: transparent;
+}
+
+.synctex-btn {
+  background: var(--glass-popover-bg);
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+}
+
+.editor-host .cm-tooltip,
+.editor-host .cm-panels {
+  background: var(--glass-popover-bg);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+}
+
+.topbar,
+.editor-toolbar,
+.editor-tabs-header {
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+
+.ed-popover,
+.toolbar-popover,
+.dialog {
+  background: var(--glass-popover-bg);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+
+.dialog::backdrop {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }

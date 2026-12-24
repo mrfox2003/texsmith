@@ -529,7 +529,7 @@ function scrollToPage(pageNumber, behavior = 'smooth') {
   const target = pdfPages.querySelector(`.pdf-page-slot[data-page="${pageNumber}"], canvas[data-page="${pageNumber}"]`);
   if (!target) return;
   pdfPages.scrollTo({
-    top: Math.max(0, target.offsetTop - 16),
+    top: Math.max(0, target.offsetTop - 58),
     behavior,
   });
 }
