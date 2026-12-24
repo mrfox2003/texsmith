@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { parseDiagnostics } from './diagnostics.mjs';
 
 const BUILD_DIR = 'build';
 const MAIN_FILE = 'main.tex';
@@ -17,6 +18,7 @@ Usage:
 Options:
   --open        Open the compiled PDF after a successful build
   --clean       Remove the build directory and exit
+  --json        Print machine-readable JSON output including diagnostics
   -h, --help    Show this help
 
 Defaults:
@@ -25,7 +27,7 @@ Defaults:
   output        <project-dir>/build/main.pdf`;
 
 function parseArgs(argv) {
-  const options = { projectDir: '.', open: false, clean: false, help: false };
+  const options = { projectDir: '.', open: false, clean: false, json: false, help: false };
   let projectSet = false;
 
   for (const arg of argv) {
@@ -33,6 +35,8 @@ function parseArgs(argv) {
       options.open = true;
     } else if (arg === '--clean') {
       options.clean = true;
+    } else if (arg === '--json') {
+      options.json = true;
     } else if (arg === '-h' || arg === '--help') {
       options.help = true;
     } else if (arg.startsWith('-')) {
@@ -101,43 +105,125 @@ function openPdf(pdfPath) {
   child.unref();
 }
 
-function runLatexmk(project) {
+function collectDiagnostics(project, combinedOutput) {
+  let logText = '';
+  if (existsSync(project.logPath)) {
+    try {
+      logText = readFileSync(project.logPath, 'utf8');
+    } catch {
+      logText = '';
+    }
+  }
+  const merged = [combinedOutput, logText].filter(Boolean).join('\n');
+  return parseDiagnostics(merged, { projectDir: project.root });
+}
+
+function runLatexmk(project, { json = false } = {}) {
+  const startedAt = Date.now();
   try {
     mkdirSync(project.buildDir, { recursive: true });
   } catch (error) {
-    console.error(`texbuild: Could not create build directory: ${error.message}`);
+    const message = `texbuild: Could not create build directory: ${error.message}`;
+    if (json) {
+      console.log(JSON.stringify({
+        ok: false,
+        exitCode: 2,
+        durationMs: Date.now() - startedAt,
+        pdfPath: displayPath(project.pdfPath),
+        logPath: displayPath(project.logPath),
+        diagnostics: [{ severity: 'error', file: null, line: null, message, excerpt: '' }],
+        output: message,
+      }));
+    } else {
+      console.error(message);
+    }
     return 2;
   }
 
   const result = spawnSync('latexmk', latexmkArgs(), {
     cwd: project.root,
-    stdio: 'inherit',
+    stdio: json ? 'pipe' : 'inherit',
+    encoding: json ? 'utf8' : undefined,
     env: { ...process.env, shell_escape: 'f' },
   });
+  const durationMs = Date.now() - startedAt;
+  const combinedOutput = json ? [result.stdout ?? '', result.stderr ?? ''].filter(Boolean).join('\n').trim() : '';
 
   if (result.error) {
-    if (result.error.code === 'ENOENT') {
+    const isMissing = result.error.code === 'ENOENT';
+    const message = isMissing
+      ? `texbuild: latexmk not found.\nInstall TeX Live:\n  ${INSTALL_COMMAND}`
+      : `texbuild: Failed to run latexmk: ${result.error.message}`;
+    if (json) {
+      console.log(JSON.stringify({
+        ok: false,
+        exitCode: 2,
+        durationMs,
+        pdfPath: displayPath(project.pdfPath),
+        logPath: displayPath(project.logPath),
+        diagnostics: [{ severity: 'error', file: null, line: null, message, excerpt: '' }],
+        output: message,
+      }));
+    } else if (isMissing) {
       console.error('texbuild: latexmk not found.');
       console.error(`Install TeX Live:\n  ${INSTALL_COMMAND}`);
-      return 2;
+    } else {
+      console.error(`texbuild: Failed to run latexmk: ${result.error.message}`);
     }
-    console.error(`texbuild: Failed to run latexmk: ${result.error.message}`);
     return 2;
   }
 
   if (result.status !== 0) {
-    console.error(`\ntexbuild: Build failed (exit ${result.status ?? 'unknown'}).`);
-    console.error(`Log: ${displayPath(project.logPath)}`);
-    return result.status || 1;
+    const exitCode = result.status || 1;
+    if (json) {
+      console.log(JSON.stringify({
+        ok: false,
+        exitCode,
+        durationMs,
+        pdfPath: displayPath(project.pdfPath),
+        logPath: displayPath(project.logPath),
+        diagnostics: collectDiagnostics(project, combinedOutput),
+        output: combinedOutput,
+      }));
+    } else {
+      console.error(`\ntexbuild: Build failed (exit ${result.status ?? 'unknown'}).`);
+      console.error(`Log: ${displayPath(project.logPath)}`);
+    }
+    return exitCode;
   }
 
   if (!existsSync(project.pdfPath)) {
-    console.error(`texbuild: latexmk succeeded but no PDF was created at ${displayPath(project.pdfPath)}`);
+    const message = `texbuild: latexmk succeeded but no PDF was created at ${displayPath(project.pdfPath)}`;
+    if (json) {
+      console.log(JSON.stringify({
+        ok: false,
+        exitCode: 1,
+        durationMs,
+        pdfPath: displayPath(project.pdfPath),
+        logPath: displayPath(project.logPath),
+        diagnostics: collectDiagnostics(project, `${combinedOutput}\n${message}`),
+        output: `${combinedOutput}\n${message}`.trim(),
+      }));
+    } else {
+      console.error(message);
+    }
     return 1;
   }
 
-  console.log(`PDF: ${displayPath(project.pdfPath)}`);
-  console.log(`Log: ${displayPath(project.logPath)}`);
+  if (json) {
+    console.log(JSON.stringify({
+      ok: true,
+      exitCode: 0,
+      durationMs,
+      pdfPath: displayPath(project.pdfPath),
+      logPath: displayPath(project.logPath),
+      diagnostics: collectDiagnostics(project, combinedOutput),
+      output: combinedOutput,
+    }));
+  } else {
+    console.log(`PDF: ${displayPath(project.pdfPath)}`);
+    console.log(`Log: ${displayPath(project.logPath)}`);
+  }
   return 0;
 }
 
@@ -182,7 +268,7 @@ function main(argv) {
     return 2;
   }
 
-  const status = runLatexmk(project);
+  const status = runLatexmk(project, { json: options.json });
   if (status === 0 && options.open) {
     openPdf(project.pdfPath);
   }

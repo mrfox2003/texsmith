@@ -142,3 +142,30 @@ test('rejects unknown options', () => {
   assert.equal(result.status, 2);
   assert.match(result.stderr, /Unknown option/);
 });
+
+test('outputs machine-readable JSON with --json on success', (t) => {
+  const { projectDir, env } = createProject(t);
+  const result = runCli([projectDir, '--json'], { env });
+
+  assert.equal(result.status, 0, result.stderr);
+  const data = JSON.parse(result.stdout);
+  assert.equal(data.ok, true);
+  assert.equal(data.exitCode, 0);
+  assert.equal(typeof data.durationMs, 'number');
+  assert.match(data.pdfPath, /main\.pdf$/);
+  assert.match(data.logPath, /main\.log$/);
+  assert.deepEqual(data.diagnostics, []);
+});
+
+test('outputs structured diagnostics with --json on failure', (t) => {
+  const { projectDir, env } = createProject(t);
+  const result = runCli([projectDir, '--json'], { env: { ...env, FAKE_LATEXMK_FAIL: '1' } });
+
+  assert.equal(result.status, 1);
+  const data = JSON.parse(result.stdout);
+  assert.equal(data.ok, false);
+  assert.equal(data.exitCode, 1);
+  assert.equal(data.diagnostics.length, 1);
+  assert.equal(data.diagnostics[0].severity, 'error');
+  assert.match(data.diagnostics[0].message, /Undefined control sequence/);
+});
