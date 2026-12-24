@@ -26,12 +26,20 @@
         <aside class="sidebar" aria-label="Projects">
           <div class="pane-header sidebar-header">
             <h2>Projects</h2>
-            <button id="new-project-button" class="sidebar-action" type="button" title="New project" aria-label="New project">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                <path d="M12 5v14" />
-                <path d="M5 12h14" />
-              </svg>
-            </button>
+            <div class="sidebar-header-actions">
+              <button id="refresh-projects-button" class="sidebar-action" type="button" title="Refresh projects" aria-label="Refresh projects">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
+              </button>
+              <button id="new-project-button" class="sidebar-action" type="button" title="New project" aria-label="New project">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <path d="M12 5v14" />
+                  <path d="M5 12h14" />
+                </svg>
+              </button>
+            </div>
           </div>
           <nav id="project-tree" class="project-tree" aria-label="Project files"></nav>
         </aside>

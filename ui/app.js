@@ -28,6 +28,7 @@ const saveSwitchButton = document.querySelector('#save-switch');
 const discardSwitchButton = document.querySelector('#discard-switch');
 const cancelSwitchButton = document.querySelector('#cancel-switch');
 const newProjectButton = document.querySelector('#new-project-button');
+const refreshProjectsButton = document.querySelector('#refresh-projects-button');
 const fileUpload = document.querySelector('#file-upload');
 const inputDialog = document.querySelector('#input-dialog');
 const inputForm = document.querySelector('#input-form');
@@ -79,6 +80,7 @@ const expandedProjects = new Set();
 const expandedFolders = new Set();
 let currentProject = '';
 let currentFile = 'main.tex';
+let currentFileMtimeMs = null;
 let currentDiagnostics = [];
 let pendingJumpLine = null;
 let pendingTarget = null;
@@ -194,6 +196,7 @@ function setBusy(isBusy) {
   downloadPdfButton.disabled = isBusy;
   compileButton.disabled = isBusy;
   cleanButton.disabled = isBusy;
+  refreshProjectsButton.disabled = isBusy;
   newProjectButton.disabled = isBusy;
   projectTree.classList.toggle('is-busy', isBusy);
   projectTree.inert = isBusy;
@@ -567,6 +570,7 @@ function renderTree() {
 function setActiveDocument(data) {
   currentProject = data.name;
   currentFile = data.file || 'main.tex';
+  currentFileMtimeMs = data.mtimeMs ?? null;
   const label = data.label || data.name;
   projectPath.textContent = label;
   projectPath.title = label;
@@ -643,12 +647,14 @@ async function loadProject(projectName, fileName = 'main.tex') {
 }
 
 async function switchTo(target) {
-  if (!target || (target.project === currentProject && target.file === currentFile)) return;
+  if (!target) return;
+  if (!target.forceReload && target.project === currentProject && target.file === currentFile) return;
   await loadProject(target.project, target.file);
 }
 
 async function requestSwitch(target) {
-  if (!target || (target.project === currentProject && target.file === currentFile)) return;
+  if (!target) return;
+  if (!target.forceReload && target.project === currentProject && target.file === currentFile) return;
   if (dirty) {
     openUnsavedDialog(target);
     return;
@@ -657,14 +663,20 @@ async function requestSwitch(target) {
 }
 
 async function saveCurrentSource() {
-  await request(
+  const data = await request(
     `/api/project?project=${encodeURIComponent(currentProject)}&file=${encodeURIComponent(currentFile)}`,
     {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: editor.value }),
+      body: JSON.stringify({
+        source: editor.value,
+        expectedMtimeMs: currentFileMtimeMs,
+      }),
     },
   );
+  if (data?.mtimeMs !== undefined) {
+    currentFileMtimeMs = data.mtimeMs;
+  }
 }
 
 function openInputDialog({ mode, project = '', file = '' }) {
@@ -791,8 +803,12 @@ function closeUnsavedDialog() {
 
 function openUnsavedDialog(target) {
   pendingTarget = target;
-  const targetLabel = target.project === currentProject ? target.file : `${target.project}/${target.file}`;
-  unsavedMessage.textContent = `Save changes to ${currentFile} before switching to ${targetLabel}?`;
+  if (target.forceReload) {
+    unsavedMessage.textContent = `${currentFile} changed on disk. Save your local changes or discard them to reload the disk version?`;
+  } else {
+    const targetLabel = target.project === currentProject ? target.file : `${target.project}/${target.file}`;
+    unsavedMessage.textContent = `Save changes to ${currentFile} before switching to ${targetLabel}?`;
+  }
   unsavedDialog.showModal();
   saveSwitchButton.focus();
 }
@@ -1074,6 +1090,55 @@ projectTree.addEventListener('click', async (event) => {
     return;
   }
   await requestSwitch({ project: fileButton.dataset.project, file: fileButton.dataset.file });
+});
+refreshProjectsButton.addEventListener('click', async () => {
+  if (saving || compiling) return;
+  setStatus('Refreshing...', 'busy');
+  try {
+    await loadProjects();
+    if (!currentProject) {
+      await loadProject(preferredProjectName());
+      return;
+    }
+
+    const activeProject = projects.find((project) => project.name === currentProject);
+    if (!activeProject) {
+      setDirty(false);
+      await loadProject(preferredProjectName());
+      return;
+    }
+
+    if (!activeProject.files.includes(currentFile)) {
+      const nextFile = activeProject.files.includes('main.tex') ? 'main.tex' : activeProject.files[0];
+      setDirty(false);
+      await loadProject(currentProject, nextFile || 'main.tex');
+      return;
+    }
+
+    const params = new URLSearchParams({ project: currentProject, file: currentFile });
+    const latest = await request(`/api/project?${params}`);
+    const changedOnDisk = latest.mtimeMs !== null && currentFileMtimeMs !== null
+      ? Math.abs(latest.mtimeMs - currentFileMtimeMs) > 1
+      : latest.source !== editor.value;
+
+    if (!changedOnDisk) {
+      setStatus('Ready');
+      return;
+    }
+
+    if (!dirty) {
+      editor.value = latest.source;
+      currentFileMtimeMs = latest.mtimeMs ?? null;
+      setStatus('Reloaded', 'success');
+      return;
+    }
+
+    setStatus('Changed on disk', 'error');
+    openUnsavedDialog({ project: currentProject, file: currentFile, forceReload: true });
+  } catch (error) {
+    setStatus('Refresh failed', 'error');
+    setOutput(error.message);
+  }
 });
 newProjectButton.addEventListener('click', () => {
   if (saving || compiling) return;
