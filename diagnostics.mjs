@@ -11,6 +11,53 @@ const UNDEFINED_REF_RE = /Reference\s+[`']([^']+)'\s+on page\s+\S+\s+undefined(?
 const UNDEFINED_CITE_RE = /Citation\s+[`']([^']+)'\s+on page\s+\S+\s+undefined(?:\s+on input line (\d+))?/i;
 const FILE_STACK_TOKEN_RE = /\(([^()\r\n]+?\.(?:tex|sty|cls|bib))\b/g;
 
+const MISSING_FILE_ERROR_RE = /File\s+[`']([^']+\.(?:sty|cls|def|fd|cfg))'\s+not found/i;
+
+const TEXLIVE_PACKAGE_HINTS = new Map([
+  // texlive-fonts-extra
+  ['fontawesome.sty', 'texlive-fonts-extra'],
+  ['fontawesome5.sty', 'texlive-fonts-extra'],
+  ['libertine.sty', 'texlive-fonts-extra'],
+  ['fira.sty', 'texlive-fonts-extra'],
+  ['inconsolata.sty', 'texlive-fonts-extra'],
+  ['newtxtext.sty', 'texlive-fonts-extra'],
+  ['newtxmath.sty', 'texlive-fonts-extra'],
+  ['newpxtext.sty', 'texlive-fonts-extra'],
+  ['newpxmath.sty', 'texlive-fonts-extra'],
+  ['sourcesanspro.sty', 'texlive-fonts-extra'],
+  ['sourcecodepro.sty', 'texlive-fonts-extra'],
+  ['ebgaramond.sty', 'texlive-fonts-extra'],
+  ['roboto.sty', 'texlive-fonts-extra'],
+  ['lato.sty', 'texlive-fonts-extra'],
+  ['opensans.sty', 'texlive-fonts-extra'],
+  ['montserrat.sty', 'texlive-fonts-extra'],
+  ['inter.sty', 'texlive-fonts-extra'],
+  // texlive-latex-extra
+  ['moderncv.cls', 'texlive-latex-extra'],
+  ['titlesec.sty', 'texlive-latex-extra'],
+  ['enumitem.sty', 'texlive-latex-extra'],
+  ['tcolorbox.sty', 'texlive-latex-extra'],
+  ['siunitx.sty', 'texlive-latex-extra'],
+  ['algorithm2e.sty', 'texlive-latex-extra'],
+  ['algpseudocode.sty', 'texlive-latex-extra'],
+  ['cleveref.sty', 'texlive-latex-extra'],
+  ['csquotes.sty', 'texlive-latex-extra'],
+  ['wrapfig.sty', 'texlive-latex-extra'],
+  ['multirow.sty', 'texlive-latex-extra'],
+  ['makecell.sty', 'texlive-latex-extra'],
+  // texlive-bibtex-extra
+  ['biblatex.sty', 'texlive-bibtex-extra'],
+]);
+
+function hintForMessage(message) {
+  const match = MISSING_FILE_ERROR_RE.exec(message);
+  if (!match) return '';
+  const missingFile = match[1].toLowerCase();
+  const pkg = TEXLIVE_PACKAGE_HINTS.get(missingFile);
+  if (pkg) return `Install with: sudo apt install -y ${pkg}`;
+  return `Install the missing TeX package providing "${match[1]}" (e.g. sudo apt install -y texlive-latex-extra texlive-fonts-extra).`;
+}
+
 function normalizeFilePath(rawFile, projectDir) {
   if (!rawFile) return null;
   const cleaned = rawFile.trim().replace(/^["']|["']$/g, '').replace(/^\.\//, '');
@@ -91,12 +138,14 @@ export function parseDiagnostics(text, { projectDir = '' } = {}) {
       if (i + 1 < lines.length && lines[i + 1].trim() && !lines[i + 1].startsWith('!')) {
         excerpt = lines[i + 1].trim().slice(0, 200);
       }
+      const hint = hintForMessage(message);
       diagnostics.push({
         severity: 'error',
         file,
         line: Number.isFinite(lineNum) ? lineNum : null,
         message,
         excerpt,
+        ...(hint && { hint }),
       });
       continue;
     }
@@ -120,12 +169,14 @@ export function parseDiagnostics(text, { projectDir = '' } = {}) {
         }
       }
       const activeFile = pickActiveProjectFile(fileStack, projectDir);
+      const hint = hintForMessage(message);
       diagnostics.push({
         severity: 'error',
         file: activeFile,
         line: Number.isFinite(lineNum) ? lineNum : null,
         message,
         excerpt,
+        ...(hint && { hint }),
       });
       continue;
     }

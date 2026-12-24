@@ -98,3 +98,16 @@ test('skips system texmf paths and stops warning continuation at Latexmk lines',
   assert.equal(items[0].line, 47);
   assert.equal(items[0].message, "LaTeX Warning: File `photo.jpg' not found on input line 47.");
 });
+
+test('attaches install hint for missing fontawesome5.sty', () => {
+  const input = [
+    "(./main.tex",
+    "! LaTeX Error: File `fontawesome5.sty' not found.",
+    "l.20 \\RequirePackage{fontawesome5}",
+  ].join('\n');
+
+  const items = parseDiagnostics(input, { projectDir: '/tmp/proj' });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].severity, 'error');
+  assert.equal(items[0].hint, 'Install with: sudo apt install -y texlive-fonts-extra');
+});
