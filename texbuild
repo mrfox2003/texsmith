@@ -7,6 +7,7 @@ import { parseDiagnostics } from './diagnostics.mjs';
 
 const BUILD_DIR = 'build';
 const MAIN_FILE = 'main.tex';
+const VALID_ENGINES = new Set(['pdflatex', 'xelatex', 'lualatex']);
 const INSTALL_COMMAND =
   'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-pictures latexmk';
 
@@ -16,10 +17,11 @@ Usage:
   texbuild [project-dir] [options]
 
 Options:
-  --open        Open the compiled PDF after a successful build
-  --clean       Remove the build directory and exit
-  --json        Print machine-readable JSON output including diagnostics
-  -h, --help    Show this help
+  --engine <name>  Compiler engine: pdflatex (default), xelatex, or lualatex
+  --open           Open the compiled PDF after a successful build
+  --clean          Remove the build directory and exit
+  --json           Print machine-readable JSON output including diagnostics
+  -h, --help       Show this help
 
 Defaults:
   project-dir   current directory
@@ -27,16 +29,30 @@ Defaults:
   output        <project-dir>/build/main.pdf`;
 
 function parseArgs(argv) {
-  const options = { projectDir: '.', open: false, clean: false, json: false, help: false };
+  const options = { projectDir: '.', engine: 'pdflatex', open: false, clean: false, json: false, help: false };
   let projectSet = false;
 
-  for (const arg of argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
     if (arg === '--open') {
       options.open = true;
     } else if (arg === '--clean') {
       options.clean = true;
     } else if (arg === '--json') {
       options.json = true;
+    } else if (arg === '--engine') {
+      const value = argv[i + 1];
+      if (!value || !VALID_ENGINES.has(value)) {
+        throw new Error(`Invalid engine: ${value ?? '(missing)'}. Use pdflatex, xelatex, or lualatex.`);
+      }
+      options.engine = value;
+      i += 1;
+    } else if (arg.startsWith('--engine=')) {
+      const value = arg.slice('--engine='.length);
+      if (!VALID_ENGINES.has(value)) {
+        throw new Error(`Invalid engine: ${value}. Use pdflatex, xelatex, or lualatex.`);
+      }
+      options.engine = value;
     } else if (arg === '-h' || arg === '--help') {
       options.help = true;
     } else if (arg.startsWith('-')) {
@@ -71,10 +87,21 @@ function projectPaths(root) {
   };
 }
 
-function latexmkArgs() {
+function latexmkArgs(engine = 'pdflatex') {
+  const engineFlag = engine === 'xelatex'
+    ? '-xelatex'
+    : engine === 'lualatex'
+      ? '-lualatex'
+      : '-pdf';
+  const commandFlag = engine === 'xelatex'
+    ? '-xelatex=xelatex -no-shell-escape %O %S'
+    : engine === 'lualatex'
+      ? '-lualatex=lualatex -no-shell-escape %O %S'
+      : '-pdflatex=pdflatex -no-shell-escape %O %S';
+
   return [
-    '-pdf',
-    '-pdflatex=pdflatex -no-shell-escape %O %S',
+    engineFlag,
+    commandFlag,
     '-interaction=nonstopmode',
     '-halt-on-error',
     '-file-line-error',
@@ -118,7 +145,7 @@ function collectDiagnostics(project, combinedOutput) {
   return parseDiagnostics(merged, { projectDir: project.root });
 }
 
-function runLatexmk(project, { json = false } = {}) {
+function runLatexmk(project, { json = false, engine = 'pdflatex' } = {}) {
   const startedAt = Date.now();
   try {
     mkdirSync(project.buildDir, { recursive: true });
@@ -140,7 +167,7 @@ function runLatexmk(project, { json = false } = {}) {
     return 2;
   }
 
-  const result = spawnSync('latexmk', latexmkArgs(), {
+  const result = spawnSync('latexmk', latexmkArgs(engine), {
     cwd: project.root,
     stdio: json ? 'pipe' : 'inherit',
     encoding: json ? 'utf8' : undefined,
@@ -268,7 +295,7 @@ function main(argv) {
     return 2;
   }
 
-  const status = runLatexmk(project, { json: options.json });
+  const status = runLatexmk(project, { json: options.json, engine: options.engine });
   if (status === 0 && options.open) {
     openPdf(project.pdfPath);
   }

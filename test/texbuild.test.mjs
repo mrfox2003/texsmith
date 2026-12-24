@@ -169,3 +169,22 @@ test('outputs structured diagnostics with --json on failure', (t) => {
   assert.equal(data.diagnostics[0].severity, 'error');
   assert.match(data.diagnostics[0].message, /Undefined control sequence/);
 });
+
+test('supports xelatex and lualatex engines with -no-shell-escape', (t) => {
+  const { projectDir, argsFile, env } = createProject(t);
+  const xe = runCli([projectDir, '--engine', 'xelatex'], { env });
+  assert.equal(xe.status, 0, xe.stderr);
+  const xeArgs = readFileSync(argsFile, 'utf8').trim().split('\n');
+  assert.equal(xeArgs[0], '-xelatex');
+  assert.equal(xeArgs[1], '-xelatex=xelatex -no-shell-escape %O %S');
+
+  const lua = runCli([projectDir, '--engine=lualatex'], { env });
+  assert.equal(lua.status, 0, lua.stderr);
+  const luaArgs = readFileSync(argsFile, 'utf8').trim().split('\n');
+  assert.equal(luaArgs[0], '-lualatex');
+  assert.equal(luaArgs[1], '-lualatex=lualatex -no-shell-escape %O %S');
+
+  const bad = runCli([projectDir, '--engine', 'bogus'], { env });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /Invalid engine/);
+});

@@ -321,6 +321,18 @@ function ensureProject(projectDir) {
   return mainFile;
 }
 
+const VALID_ENGINES = new Set(['pdflatex', 'xelatex', 'lualatex']);
+
+function parseEngine(engine) {
+  if (engine === undefined || engine === null || engine === '') return 'pdflatex';
+  if (typeof engine !== 'string' || !VALID_ENGINES.has(engine)) {
+    const error = new Error(`Invalid engine: ${engine}`);
+    error.statusCode = 400;
+    throw error;
+  }
+  return engine;
+}
+
 function parseTimeoutMs(value) {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_COMPILE_TIMEOUT_MS;
@@ -787,10 +799,12 @@ export function createUiServer({
         }
         ensureProject(project.dir);
 
+        const engine = parseEngine(body.engine);
         const result = await runTexbuild({
           projectDir: project.dir,
           texbuildPath: resolvedTexbuildPath,
           env,
+          args: engine === 'pdflatex' ? [] : ['--engine', engine],
           timeoutMs: compileTimeoutMs,
         });
         const diagnostics = result.timedOut
