@@ -972,6 +972,16 @@ const MANAGED_WINDOWS_DEPS = new Map([
   ['algorithms', { id: 'algorithms', name: 'algorithms', miktexPkg: 'algorithms', description: 'algorithmic & algorithm environments.' }],
   ['moderncv', { id: 'moderncv', name: 'moderncv', miktexPkg: 'moderncv', description: 'Modern curriculum vitae / resume class.' }],
   ['pgf', { id: 'pgf', name: 'TikZ / PGF', miktexPkg: 'pgf', description: 'Vector diagrams, charts & plots.' }],
+  ['booktabs', { id: 'booktabs', name: 'booktabs', miktexPkg: 'booktabs', description: 'Publication-quality table rules.' }],
+  ['geometry', { id: 'geometry', name: 'geometry', miktexPkg: 'geometry', description: 'Flexible page margins & layout.' }],
+  ['hyperref', { id: 'hyperref', name: 'hyperref', miktexPkg: 'hyperref', description: 'Clickable links, PDF bookmarks & TOC.' }],
+  ['enumitem', { id: 'enumitem', name: 'enumitem', miktexPkg: 'enumitem', description: 'Customizable bullet & numbered lists.' }],
+  ['titlesec', { id: 'titlesec', name: 'titlesec', miktexPkg: 'titlesec', description: 'Custom section & chapter headings.' }],
+  ['siunitx', { id: 'siunitx', name: 'siunitx', miktexPkg: 'siunitx', description: 'SI units & aligned numeric tables.' }],
+  ['tcolorbox', { id: 'tcolorbox', name: 'tcolorbox', miktexPkg: 'tcolorbox', description: 'Colored callout boxes & frames.' }],
+  ['cleveref', { id: 'cleveref', name: 'cleveref', miktexPkg: 'cleveref', description: 'Smart automatic cross-references (\\cref).' }],
+  ['pgfplots', { id: 'pgfplots', name: 'pgfplots', miktexPkg: 'pgfplots', description: 'High-quality 2D/3D plots & graphs.' }],
+  ['listings', { id: 'listings', name: 'listings', miktexPkg: 'listings', description: 'Syntax-formatted source code blocks.' }],
 ]);
 
 function findMiktexTool(exeName, env) {
@@ -1020,6 +1030,16 @@ function checkMiktexPackageInstalled(pkgName, env) {
     algorithms: 'algorithmic.sty',
     moderncv: 'moderncv.cls',
     pgf: 'tikz.sty',
+    booktabs: 'booktabs.sty',
+    geometry: 'geometry.sty',
+    hyperref: 'hyperref.sty',
+    enumitem: 'enumitem.sty',
+    titlesec: 'titlesec.sty',
+    siunitx: 'siunitx.sty',
+    tcolorbox: 'tcolorbox.sty',
+    cleveref: 'cleveref.sty',
+    pgfplots: 'pgfplots.sty',
+    listings: 'listings.sty',
   };
   const file = probeFiles[pkgName];
   if (!file) return false;
