@@ -2853,11 +2853,147 @@ const ENGINE_LABELS = {
   lualatex: 'LuaLaTeX',
 };
 
-async function initEngineAvailability() {
+let lastEngineInfo = null;
+let texSetupDismissed = false;
+let texSetupWired = false;
+
+function renderTexSetupStatus(info) {
+  const statusEl = document.querySelector('#tex-setup-status');
+  const includesEl = document.querySelector('#tex-setup-includes');
+  const cmdEl = document.querySelector('#tex-setup-command');
+  const installBtn = document.querySelector('#tex-setup-install');
+  const copyEl = document.querySelector('#tex-setup-copy');
+  if (!statusEl || !info) return;
+
+  const e = info.engines || {};
+  const badge = (ok) => (ok ? '✓ Installed' : '✗ Missing');
+  statusEl.innerHTML = `
+    <strong>latexmk</strong><span>${badge(info.latexmk)}</span>
+    <strong>pdfLaTeX</strong><span>${badge(e.pdflatex)}</span>
+    <strong>XeLaTeX</strong><span>${badge(e.xelatex)}</span>
+    <strong>LuaLaTeX</strong><span>${badge(e.lualatex)}</span>
+  `;
+
+  if (includesEl) {
+    includesEl.textContent = info.includesNote || '';
+  }
+  if (cmdEl) {
+    cmdEl.textContent = info.installCommand || '';
+  }
+  if (installBtn) {
+    installBtn.hidden = !info.canAutoInstall || (Boolean(info.latexmk) && Boolean(e.pdflatex));
+  }
+  if (copyEl) {
+    copyEl.textContent = info.canAutoInstall
+      ? 'TeXsmith needs MiKTeX and Strawberry Perl (for latexmk) to compile PDFs. You can install them automatically with winget or run the command below in PowerShell.'
+      : 'TeXsmith needs latexmk and pdfLaTeX on your PATH to compile PDFs. Run the command below in a terminal, then click Re-check.';
+  }
+}
+
+function wireTexSetupDialog() {
+  if (texSetupWired) return;
+  const dialog = document.querySelector('#tex-setup-dialog');
+  if (!dialog) return;
+  texSetupWired = true;
+
+  const closeBtn = document.querySelector('#tex-setup-close');
+  const copyBtn = document.querySelector('#tex-setup-copy-cmd');
+  const recheckBtn = document.querySelector('#tex-setup-recheck');
+  const installBtn = document.querySelector('#tex-setup-install');
+  const messageEl = document.querySelector('#tex-setup-message');
+  const outputEl = document.querySelector('#tex-setup-output');
+
+  const setMessage = (text) => {
+    if (!messageEl) return;
+    messageEl.hidden = !text;
+    messageEl.textContent = text || '';
+  };
+
+  const setInstallOutput = (text) => {
+    if (!outputEl) return;
+    outputEl.hidden = !text;
+    outputEl.textContent = text || '';
+  };
+
+  closeBtn?.addEventListener('click', () => {
+    texSetupDismissed = true;
+    dialog.close();
+  });
+
+  dialog.addEventListener('cancel', () => {
+    texSetupDismissed = true;
+  });
+
+  copyBtn?.addEventListener('click', async () => {
+    const cmd = lastEngineInfo?.installCommand || '';
+    if (!cmd) return;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setMessage('Command copied to clipboard.');
+    } catch {
+      setMessage('Select and copy the command above.');
+    }
+  });
+
+  recheckBtn?.addEventListener('click', async () => {
+    setMessage('Checking compiler tools...');
+    const info = await initEngineAvailability({ openIfMissing: false });
+    if (info && info.latexmk && info.engines?.pdflatex) {
+      setMessage('All required compiler tools are ready!');
+    } else {
+      setMessage('Still missing latexmk or pdfLaTeX. If you just installed MiKTeX, close and reopen TeXsmith so it picks up the new PATH.');
+    }
+  });
+
+  installBtn?.addEventListener('click', async () => {
+    installBtn.disabled = true;
+    if (recheckBtn) recheckBtn.disabled = true;
+    setMessage('Installing MiKTeX and Strawberry Perl via winget... This may take a few minutes and prompt for permission.');
+    setInstallOutput('');
+    try {
+      const response = await fetch('/api/install-tex', { method: 'POST' });
+      const data = await response.json();
+      setInstallOutput(data.output || '');
+      if (data.engines) {
+        lastEngineInfo = {
+          ...(lastEngineInfo || {}),
+          engines: data.engines,
+          latexmk: Boolean(data.latexmk),
+        };
+        renderTexSetupStatus(lastEngineInfo);
+      }
+      if (data.ok) {
+        setMessage(
+          data.needsRestart
+            ? 'Installation finished! Close and reopen TeXsmith so Windows updates PATH.'
+            : 'Installation finished! You can compile now.',
+        );
+      } else {
+        setMessage(data.error || 'Installation failed. Try running the command manually in PowerShell.');
+      }
+    } catch (error) {
+      setMessage(`Could not start installer: ${error.message}`);
+    } finally {
+      installBtn.disabled = false;
+      if (recheckBtn) recheckBtn.disabled = false;
+    }
+  });
+}
+
+function openTexSetupDialog(info = lastEngineInfo) {
+  wireTexSetupDialog();
+  const dialog = document.querySelector('#tex-setup-dialog');
+  if (!dialog) return;
+  if (info) renderTexSetupStatus(info);
+  if (!dialog.open) dialog.showModal();
+}
+
+async function initEngineAvailability({ openIfMissing = true } = {}) {
   try {
     const data = await request('/api/engines');
     const engines = data?.engines;
-    if (!engines) return;
+    if (!engines) return null;
+    lastEngineInfo = data;
 
     if (!engines[compileEngine] && engines.pdflatex) {
       compileEngine = 'pdflatex';
@@ -2883,8 +3019,17 @@ async function initEngineAvailability() {
       }
       settingsEngine.value = compileEngine;
     }
+
+    const missingRequired = data.latexmk === false || !engines.pdflatex;
+    if (missingRequired && openIfMissing && !texSetupDismissed) {
+      openTexSetupDialog(data);
+    } else if (document.querySelector('#tex-setup-dialog')?.open) {
+      renderTexSetupStatus(data);
+    }
+    return data;
   } catch {
     // Keep defaults if /api/engines is unavailable.
+    return null;
   }
 }
 
@@ -3077,16 +3222,21 @@ function initAppMenubar() {
     'help-engines': async () => {
       try {
         const data = await request('/api/engines');
+        lastEngineInfo = data;
         const e = data.engines || {};
         const badge = (ok) => (ok ? '✓ Installed' : '✗ Missing');
+        const label = data.canAutoInstall ? 'Windows setup (PowerShell):' : 'One-shot Ubuntu/Debian setup:';
+        const cmd = data.installCommand || 'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-bibtex-extra texlive-xetex texlive-luatex latexmk';
         openHelp('Compiler & engines', `
           <div class="shortcut-grid">
+            <strong>latexmk</strong><span>${badge(data.latexmk)}</span>
             <strong>pdfLaTeX</strong><span>${badge(e.pdflatex)}</span>
             <strong>XeLaTeX</strong><span>${badge(e.xelatex)}</span>
             <strong>LuaLaTeX</strong><span>${badge(e.lualatex)}</span>
           </div>
-          <p class="muted" style="margin-top:14px">One-shot Ubuntu/Debian setup:</p>
-          <code class="help-code">sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-bibtex-extra texlive-xetex texlive-luatex latexmk</code>
+          <p class="muted" style="margin-top:14px">${label}</p>
+          ${data.includesNote ? `<p class="muted" style="margin:4px 0 8px">${data.includesNote}</p>` : ''}
+          <code class="help-code">${cmd}</code>
         `);
       } catch (error) {
         openHelp('Compiler & engines', `<p>${error.message}</p>`);

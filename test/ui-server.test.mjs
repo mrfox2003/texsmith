@@ -872,6 +872,15 @@ test('reports installed compiler engines via GET /api/engines', async (t) => {
   const data = await (await fetch(`${baseUrl}/api/engines`)).json();
   assert.equal(data.ok, true);
   assert.deepEqual(data.engines, { pdflatex: true, xelatex: false, lualatex: false });
+  assert.equal(typeof data.latexmk, 'boolean');
+  assert.equal(typeof data.platform, 'string');
+  assert.equal(typeof data.canAutoInstall, 'boolean');
+  assert.equal(typeof data.installCommand, 'string');
+
+  if (process.platform !== 'win32') {
+    const installRes = await fetch(`${baseUrl}/api/install-tex`, { method: 'POST' });
+    assert.equal(installRes.status, 501);
+  }
 });
 
 test('creates empty project without fake main.tex when empty=true', async (t) => {

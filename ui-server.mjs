@@ -810,6 +810,114 @@ function checkEngineAvailable(engine, env) {
   return !probe.error && probe.status === 0;
 }
 
+const WINDOWS_TEX_INSTALL_CMD =
+  'winget install --id MiKTeX.MiKTeX -e && winget install --id StrawberryPerl.StrawberryPerl -e';
+const LINUX_TEX_INSTALL_CMD =
+  'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-science texlive-publishers texlive-bibtex-extra texlive-lang-english texlive-xetex texlive-luatex latexmk';
+
+function texInstallInfo(platform = process.platform) {
+  if (platform === 'win32') {
+    return {
+      platform,
+      canAutoInstall: true,
+      installCommand: WINDOWS_TEX_INSTALL_CMD,
+      includesNote:
+        'Includes MiKTeX + Strawberry Perl (latexmk) with automatic on-the-fly package & font install enabled (covers IEEEtran, acmart, algorithmic, fontawesome5, biblatex, and extra fonts).',
+    };
+  }
+  return {
+    platform,
+    canAutoInstall: false,
+    installCommand: LINUX_TEX_INSTALL_CMD,
+    includesNote:
+      'Includes latexmk, pdfLaTeX/XeLaTeX/LuaLaTeX, extra fonts (fontawesome5, etc.), IEEE/ACM formats (IEEEtran, acmart), science/algorithms (algorithmic, siunitx), biblatex, and TikZ.',
+  };
+}
+
+function runCommandAsync(command, args, { env, timeoutMs = 10 * 60_000 } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, {
+      env,
+      windowsHide: false,
+    });
+    let output = '';
+    let settled = false;
+
+    const append = (chunk) => {
+      output += chunk.toString('utf8');
+      if (output.length > 50_000) {
+        output = output.slice(-50_000);
+      }
+    };
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      append(Buffer.from(`\ntexsmith: Command timed out after ${timeoutMs}ms.\n`));
+      killProcessTree(child, 'SIGTERM');
+      finish(124);
+    }, timeoutMs);
+
+    const finish = (status) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ status: status ?? 1, output: output.trim() });
+    };
+
+    child.stdout?.on('data', append);
+    child.stderr?.on('data', append);
+    child.on('error', (error) => {
+      append(Buffer.from(`${error.message}\n`));
+      finish(error.code === 'ENOENT' ? 127 : 1);
+    });
+    child.on('close', (code) => finish(code));
+  });
+}
+
+async function runWindowsTexInstall(env) {
+  const packages = [
+    ['install', '--id', 'MiKTeX.MiKTeX', '-e', '--accept-package-agreements', '--accept-source-agreements'],
+    ['install', '--id', 'StrawberryPerl.StrawberryPerl', '-e', '--accept-package-agreements', '--accept-source-agreements'],
+  ];
+  const outputs = [];
+  for (const args of packages) {
+    const label = args[2];
+    const result = await runCommandAsync('winget', args, { env });
+    outputs.push(`> winget ${args.join(' ')}\n${result.output || '(no output)'}`);
+    if (result.status !== 0) {
+      return {
+        ok: false,
+        failedPackage: label,
+        output: outputs.join('\n\n'),
+      };
+    }
+  }
+
+  // Enable silent on-the-fly installation for missing fonts, IEEEtran, algorithmic, etc.
+  const initexmfCandidates = [];
+  if (env.LOCALAPPDATA) {
+    initexmfCandidates.push(path.join(env.LOCALAPPDATA, 'Programs', 'MiKTeX', 'miktex', 'bin', 'x64', 'initexmf.exe'));
+  }
+  if (env.ProgramFiles) {
+    initexmfCandidates.push(path.join(env.ProgramFiles, 'MiKTeX', 'miktex', 'bin', 'x64', 'initexmf.exe'));
+  }
+  const initexmfCmd = initexmfCandidates.find((candidate) => existsSync(candidate)) || 'initexmf';
+  const autoInstallResult = await runCommandAsync(
+    initexmfCmd,
+    ['--set-config-value', '[MPM]AutoInstall=1'],
+    { env, timeoutMs: 30_000 },
+  );
+  if (autoInstallResult.status === 0) {
+    outputs.push('> Enabled MiKTeX on-the-fly package & font auto-install (AutoInstall=1).');
+  } else {
+    outputs.push(
+      `> Note: Could not configure MiKTeX AutoInstall automatically (${autoInstallResult.output || `exit ${autoInstallResult.status}`}).\n  After restarting, open MiKTeX Console -> Settings -> set "Install missing packages on-the-fly" to "Yes".`,
+    );
+  }
+
+  return { ok: true, output: outputs.join('\n\n') };
+}
+
 function detectEngines(env) {
   return {
     pdflatex: checkEngineAvailable('pdflatex', env),
@@ -965,6 +1073,7 @@ export function createUiServer({
   const resolvedPdfjsDir = path.resolve(pdfjsDir);
   const defaultProjectName = path.basename(resolvedProjectDir);
   let compiling = false;
+  let installingTex = false;
 
   function projectLabel(dir) {
     const relative = path.relative(ROOT_DIR, dir);
@@ -1053,7 +1162,47 @@ export function createUiServer({
     }
 
     if (pathname === '/api/engines' && method === 'GET') {
-      sendJson(res, 200, { ok: true, engines: detectEngines(env) });
+      sendJson(res, 200, {
+        ok: true,
+        engines: detectEngines(env),
+        latexmk: checkEngineAvailable('latexmk', env),
+        ...texInstallInfo(process.platform),
+      });
+      return;
+    }
+
+    if (pathname === '/api/install-tex' && method === 'POST') {
+      const info = texInstallInfo(process.platform);
+      if (!info.canAutoInstall) {
+        sendJson(res, 501, {
+          ok: false,
+          error: 'Automatic install is only supported on Windows. Run the command manually.',
+          installCommand: info.installCommand,
+        });
+        return;
+      }
+      if (installingTex) {
+        sendJson(res, 409, { ok: false, error: 'A LaTeX installation is already running.' });
+        return;
+      }
+      installingTex = true;
+      try {
+        const result = await runWindowsTexInstall(env);
+        const engines = detectEngines(env);
+        const latexmk = checkEngineAvailable('latexmk', env);
+        sendJson(res, result.ok ? 200 : 500, {
+          ok: result.ok,
+          error: result.ok
+            ? undefined
+            : `Failed while installing ${result.failedPackage}. You can run the command manually in PowerShell.`,
+          output: result.output,
+          engines,
+          latexmk,
+          needsRestart: result.ok && (!latexmk || !engines.pdflatex),
+        });
+      } finally {
+        installingTex = false;
+      }
       return;
     }
 
