@@ -9,7 +9,7 @@ const BUILD_DIR = 'build';
 const MAIN_FILE = 'main.tex';
 const VALID_ENGINES = new Set(['pdflatex', 'xelatex', 'lualatex']);
 const INSTALL_COMMAND =
-  'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-pictures latexmk';
+  'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-bibtex-extra texlive-xetex texlive-luatex latexmk';
 
 const USAGE = `TeXsmith - offline LaTeX compiler
 
