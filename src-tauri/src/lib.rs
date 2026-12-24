@@ -335,6 +335,8 @@ fn launch_server(
 
 pub fn run() -> tauri::Result<()> {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(ServerProcess(Mutex::new(None)))
         .setup(|app| {
             let url = if cfg!(debug_assertions) {

@@ -607,6 +607,19 @@
       </div>
     </dialog>
 
+    <dialog id="update-dialog" class="dialog" aria-labelledby="update-title">
+      <div class="dialog-card">
+        <h2 id="update-title">Update available</h2>
+        <p id="update-copy" class="tex-setup-copy"></p>
+        <div id="update-progress" class="tex-setup-progress" hidden aria-hidden="true"><span></span></div>
+        <p id="update-status" class="tex-setup-message" hidden></p>
+        <div class="tex-setup-actions">
+          <button id="update-later" class="button button-secondary" type="button">Later</button>
+          <button id="update-now" class="button button-primary" type="button">Update now</button>
+        </div>
+      </div>
+    </dialog>
+
     <input id="zip-upload" type="file" accept=".zip,application/zip" hidden />
     <input id="project-upload" type="file" webkitdirectory multiple hidden />
     <input id="file-upload" type="file" accept=".tex,.bib,.sty,.cls,.bst,.def,.cfg,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.gif,.webp,.svg,.pdf,.eps" hidden />

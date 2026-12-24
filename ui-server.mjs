@@ -2195,6 +2195,34 @@ export function createUiServer({
       return;
     }
 
+    if (pathname === '/api/open-url' && method === 'POST') {
+      const body = await readJsonBody(req);
+      let parsed;
+      try {
+        parsed = new URL(String(body.url || ''));
+      } catch {
+        sendJson(res, 400, { ok: false, error: 'Invalid URL' });
+        return;
+      }
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        sendJson(res, 400, { ok: false, error: 'Only http/https URLs are allowed' });
+        return;
+      }
+      let cmd = 'xdg-open';
+      let args = [parsed.href];
+      if (process.platform === 'win32') {
+        cmd = 'rundll32';
+        args = ['url.dll,FileProtocolHandler', parsed.href];
+      } else if (process.platform === 'darwin') {
+        cmd = 'open';
+      }
+      const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
+      child.on('error', () => {});
+      child.unref();
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
     if (pathname === '/api/restart' && method === 'POST') {
       if (compiling) {
         sendJson(res, 409, { ok: false, error: 'Cannot restart while a compile is running.' });

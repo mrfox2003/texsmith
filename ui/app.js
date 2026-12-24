@@ -3651,20 +3651,93 @@ function initAppMenubar() {
       `, { footerLeft: checkBtn });
 
       const statusEl = document.querySelector('#about-update-status');
+      const setStatusLink = (prefix, label, href) => {
+        if (!statusEl) return;
+        statusEl.textContent = '';
+        statusEl.append(document.createTextNode(prefix));
+        if (href && /^https:\/\/github\.com\//.test(href)) {
+          const link = document.createElement('a');
+          link.href = href;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = label;
+          statusEl.append(link);
+        }
+      };
+
       checkBtn.addEventListener('click', async () => {
         checkBtn.disabled = true;
         if (statusEl) {
           statusEl.hidden = false;
           statusEl.textContent = 'Checking…';
         }
+
+        // Prefer native signed OTA updater when running inside Tauri desktop.
+        const tauriCore = window.__TAURI__?.core;
+        const tauriProcess = window.__TAURI__?.process;
+        if (tauriCore && typeof tauriCore.invoke === 'function') {
+          try {
+            const update = await tauriCore.invoke('plugin:updater|check');
+            if (update && update.version && update.rid != null) {
+              statusEl.textContent = '';
+              statusEl.append(document.createTextNode(`Update available: v${update.version} — `));
+              const installBtn = document.createElement('button');
+              installBtn.type = 'button';
+              installBtn.className = 'dep-btn';
+              installBtn.textContent = 'Download & install';
+              installBtn.addEventListener('click', async () => {
+                installBtn.disabled = true;
+                checkBtn.disabled = true;
+                statusEl.textContent = `Downloading v${update.version}…`;
+                try {
+                  const onEvent = typeof tauriCore.Channel === 'function'
+                    ? new tauriCore.Channel()
+                    : undefined;
+                  if (onEvent) {
+                    onEvent.onmessage = (evt) => {
+                      if (evt?.event === 'Started') {
+                        statusEl.textContent = `Downloading v${update.version}…`;
+                      } else if (evt?.event === 'Finished') {
+                        statusEl.textContent = 'Installing update…';
+                      }
+                    };
+                  }
+                  await tauriCore.invoke('plugin:updater|download_and_install', {
+                    rid: update.rid,
+                    ...(onEvent ? { onEvent } : {}),
+                  });
+                  statusEl.textContent = 'Update installed! Restarting TeXsmith…';
+                  if (tauriProcess && typeof tauriProcess.relaunch === 'function') {
+                    await tauriProcess.relaunch();
+                  } else {
+                    await tauriCore.invoke('plugin:process|restart');
+                  }
+                } catch (err) {
+                  statusEl.textContent = `Update failed: ${err?.message || err}`;
+                  installBtn.disabled = false;
+                  checkBtn.disabled = false;
+                }
+              });
+              statusEl.append(installBtn);
+              checkBtn.disabled = false;
+              return;
+            }
+            if (update === null) {
+              if (statusEl) statusEl.textContent = `You're up to date (v${appVersion}).`;
+              checkBtn.disabled = false;
+              return;
+            }
+          } catch {
+            // Fall through to GitHub Releases check (e.g. Linux .deb or older build).
+          }
+        }
+
         try {
           const res = await fetch('https://api.github.com/repos/mrfox2003/texsmith/releases/latest', {
             cache: 'no-store',
           });
           if (res.status === 404) {
-            if (statusEl) {
-              statusEl.innerHTML = 'No releases published yet. <a href="https://github.com/mrfox2003/texsmith/releases" target="_blank" rel="noopener noreferrer">View releases</a>';
-            }
+            setStatusLink('No releases published yet. ', 'View releases', 'https://github.com/mrfox2003/texsmith/releases');
             return;
           }
           if (!res.ok) {
@@ -3674,10 +3747,8 @@ function initAppMenubar() {
           const data = await res.json();
           const latest = String(data.tag_name || '').replace(/^v/i, '');
           if (latest && latest !== appVersion) {
-            const url = data.html_url || 'https://github.com/mrfox2003/texsmith/releases';
-            if (statusEl) {
-              statusEl.innerHTML = `Update available: <strong>v${latest}</strong> — <a href="${url}" target="_blank" rel="noopener noreferrer">Download</a>`;
-            }
+            const url = String(data.html_url || 'https://github.com/mrfox2003/texsmith/releases');
+            setStatusLink(`Update available: v${latest} — `, 'Download', url);
           } else {
             if (statusEl) statusEl.textContent = `You're up to date (v${appVersion}).`;
           }
@@ -3939,9 +4010,148 @@ function initOutputCopyButtons() {
   });
 }
 
+function initExternalLinks() {
+  if (!window.__TAURI__) return;
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href]');
+    if (!link) return;
+    const href = link.getAttribute('href') || '';
+    if (!/^https?:\/\//i.test(href)) return;
+    event.preventDefault();
+    fetch('/api/open-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: href }),
+    }).catch(() => {});
+  });
+}
+
+function showStartupUpdateDialog({ version, currentVersion, nativeUpdate = null, downloadUrl = '' }) {
+  const dialog = document.querySelector('#update-dialog');
+  const titleEl = document.querySelector('#update-title');
+  const copyEl = document.querySelector('#update-copy');
+  const progressEl = document.querySelector('#update-progress');
+  const statusEl = document.querySelector('#update-status');
+  const laterBtn = document.querySelector('#update-later');
+  const nowBtn = document.querySelector('#update-now');
+  if (!dialog || !titleEl || !copyEl || !laterBtn || !nowBtn) return;
+
+  titleEl.textContent = `Update available: v${version}`;
+  copyEl.textContent = `A newer version of TeXsmith is ready (you're on v${currentVersion}). Your saved projects will not be affected.`;
+  if (progressEl) progressEl.hidden = true;
+  if (statusEl) {
+    statusEl.hidden = true;
+    statusEl.textContent = '';
+    statusEl.classList.remove('is-success');
+  }
+
+  laterBtn.onclick = () => dialog.close();
+  nowBtn.onclick = async () => {
+    if (nativeUpdate && window.__TAURI__?.core?.invoke) {
+      const tauriCore = window.__TAURI__.core;
+      const tauriProcess = window.__TAURI__.process;
+      nowBtn.disabled = true;
+      laterBtn.disabled = true;
+      if (progressEl) progressEl.hidden = false;
+      if (statusEl) {
+        statusEl.hidden = false;
+        statusEl.textContent = `Downloading v${version}…`;
+      }
+      try {
+        const onEvent = typeof tauriCore.Channel === 'function' ? new tauriCore.Channel() : undefined;
+        if (onEvent) {
+          onEvent.onmessage = (evt) => {
+            if (evt?.event === 'Started' && statusEl) {
+              statusEl.textContent = `Downloading v${version}…`;
+            } else if (evt?.event === 'Finished' && statusEl) {
+              statusEl.textContent = 'Installing update…';
+            }
+          };
+        }
+        await tauriCore.invoke('plugin:updater|download_and_install', {
+          rid: nativeUpdate.rid,
+          ...(onEvent ? { onEvent } : {}),
+        });
+        if (statusEl) {
+          statusEl.textContent = 'Update installed! Restarting TeXsmith…';
+          statusEl.classList.add('is-success');
+        }
+        if (tauriProcess && typeof tauriProcess.relaunch === 'function') {
+          await tauriProcess.relaunch();
+        } else {
+          await tauriCore.invoke('plugin:process|restart');
+        }
+      } catch (err) {
+        if (progressEl) progressEl.hidden = true;
+        if (statusEl) statusEl.textContent = `Update failed: ${err?.message || err}`;
+        nowBtn.disabled = false;
+        laterBtn.disabled = false;
+      }
+      return;
+    }
+
+    if (downloadUrl && /^https:\/\/github\.com\//.test(downloadUrl)) {
+      fetch('/api/open-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: downloadUrl }),
+      }).catch(() => {});
+    }
+    dialog.close();
+  };
+
+  if (!dialog.open) {
+    dialog.showModal();
+    nowBtn.focus();
+  }
+}
+
+async function checkForUpdatesOnStartup() {
+  if (!window.__TAURI__) return;
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  const currentVersion = cachedAppVersion || '1.0.0';
+
+  const tauriCore = window.__TAURI__?.core;
+  if (tauriCore && typeof tauriCore.invoke === 'function') {
+    try {
+      const update = await tauriCore.invoke('plugin:updater|check');
+      if (update && update.version && update.rid != null) {
+        showStartupUpdateDialog({
+          version: update.version,
+          currentVersion,
+          nativeUpdate: update,
+        });
+        return;
+      }
+      if (update === null) return;
+    } catch {
+      // Quietly fall back to GitHub Releases check.
+    }
+  }
+
+  try {
+    const res = await fetch('https://api.github.com/repos/mrfox2003/texsmith/releases/latest', {
+      cache: 'no-store',
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const latest = String(data.tag_name || '').replace(/^v/i, '');
+    if (latest && latest !== currentVersion) {
+      showStartupUpdateDialog({
+        version: latest,
+        currentVersion,
+        downloadUrl: String(data.html_url || 'https://github.com/mrfox2003/texsmith/releases'),
+      });
+    }
+  } catch {
+    // Offline — stay completely silent.
+  }
+}
+
+initExternalLinks();
 initOutputCopyButtons();
 initWindowControls();
-initAppVersion();
+initAppVersion().then(() => checkForUpdatesOnStartup());
 initEngineAvailability();
 initDocumentFontSetting();
 initHistoryPanel();
