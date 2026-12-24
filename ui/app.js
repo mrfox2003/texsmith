@@ -410,7 +410,7 @@ function jumpToEditorLine(lineNumber) {
 }
 
 function setBusy(isBusy) {
-  saveButton.disabled = isBusy;
+  if (saveButton) saveButton.disabled = isBusy;
   downloadPdfButton.disabled = isBusy;
   compileButton.disabled = isBusy;
   if (compileMenuButton) compileMenuButton.disabled = isBusy;
@@ -1395,7 +1395,7 @@ async function cleanProject() {
   }
 }
 
-saveButton.addEventListener('click', savePdf);
+saveButton?.addEventListener('click', savePdf);
 downloadPdfButton.addEventListener('click', savePdf);
 compileButton.addEventListener('click', compileProject);
 cleanButton.addEventListener('click', cleanProject);
