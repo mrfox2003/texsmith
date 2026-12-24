@@ -424,7 +424,28 @@ async function renderPageSlot(slot, pageNumber, outputScale, token) {
   await renderTask.promise;
   if (token !== renderToken) return;
 
-  slot.replaceChildren(canvas);
+  const textLayerDiv = document.createElement('div');
+  textLayerDiv.className = 'textLayer';
+  textLayerDiv.style.width = `${width}px`;
+  textLayerDiv.style.height = `${height}px`;
+  slot.replaceChildren(canvas, textLayerDiv);
+
+  try {
+    const pdfjsLib = await getPdfjs();
+    if (token !== renderToken) return;
+    if (typeof pdfjsLib.TextLayer === 'function') {
+      const textContent = await page.getTextContent();
+      if (token !== renderToken) return;
+      const textLayer = new pdfjsLib.TextLayer({
+        textContentSource: textContent,
+        container: textLayerDiv,
+        viewport,
+      });
+      await textLayer.render();
+    }
+  } catch {
+    // Text layer is best-effort; keep canvas rendered.
+  }
 }
 
 async function renderPdf() {
