@@ -10,7 +10,11 @@
   "scripts": {
     "test": "node --test",
     "ui": "node ui-server.mjs",
-    "build:editor": "esbuild ui/editor-entry.js --bundle --format=esm --minify --outfile=ui/vendor/codemirror.mjs"
+    "build:editor": "esbuild ui/editor-entry.js --bundle --format=esm --minify --outfile=ui/vendor/codemirror.mjs",
+    "postinstall": "npm run build:editor",
+    "app": "tauri dev",
+    "build:app": "npm run prepare:tauri-runtime && tauri build",
+    "prepare:tauri-runtime": "node scripts/prepare-tauri-runtime.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -24,9 +28,11 @@
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.4",
+    "fflate": "^0.8.4",
     "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
     "esbuild": "^0.28.2"
   }
 }

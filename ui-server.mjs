@@ -2,6 +2,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
+import { Unzip, UnzipInflate, UnzipPassThrough } from 'fflate';
 import {
   existsSync,
   lstatSync,
@@ -25,6 +26,7 @@ const MAX_ASSET_BYTES = 15 * 1024 * 1024;
 const MAX_ZIP_BYTES = 25 * 1024 * 1024;
 const MAX_OUTPUT_CHARS = 200_000;
 const PDFJS_DIR = path.join(ROOT_DIR, 'node_modules', 'pdfjs-dist', 'build');
+const activeTexbuildChildren = new Set();
 
 const TEXT_EXTENSIONS = new Set([
   '.tex', '.bib', '.sty', '.cls', '.bst', '.def', '.cfg', '.txt', '.md', '.csv', '.json',
@@ -191,95 +193,229 @@ function isAllowedAssetFile(name) {
   return ASSET_MIME_TYPES.has(fileExtension(name));
 }
 
-const ZIP_EXTRACT_SCRIPT = `
-import json, os, pathlib, sys, zipfile
+const MAX_ZIP_EXPANDED_BYTES = 50 * 1024 * 1024;
 
-zip_path, dest_dir = sys.argv[1], sys.argv[2]
-allowed_exts = set(json.loads(sys.argv[3]))
-max_total = int(sys.argv[4])
+function zipError(message) {
+  const error = new Error(message);
+  error.statusCode = 400;
+  return error;
+}
 
-dest = pathlib.Path(dest_dir).resolve()
-uploaded = 0
-skipped = 0
-total_bytes = 0
-
-def is_safe_parts(parts):
-    if not parts:
-        return False
-    if parts[0] in ("build", "__MACOSX"):
-        return False
-    for seg in parts:
-        if not seg or seg in (".", "..") or seg.startswith(".") or "\\\\" in seg or "\\x00" in seg:
-            return False
-    return True
-
-with zipfile.ZipFile(zip_path, "r") as zf:
-    infos = [i for i in zf.infolist() if not i.is_dir()]
-    # Detect a single common top-level directory across valid entries.
-    first_segs = set()
-    for i in infos:
-        p = i.filename.replace("\\\\", "/").strip("/")
-        segs = [s for s in p.split("/") if s]
-        if segs and segs[0] != "__MACOSX" and not segs[0].startswith("."):
-            first_segs.add(segs[0])
-    strip_root = len(first_segs) == 1 and all("/" in i.filename.replace("\\\\", "/").strip("/") for i in infos if not i.filename.startswith("__MACOSX"))
-
-    for info in infos:
-        # Reject symlinks (Unix mode S_IFLNK)
-        if (info.external_attr >> 16) & 0o170000 == 0o120000:
-            skipped += 1
-            continue
-        raw_name = info.filename.replace("\\\\", "/").strip("/")
-        raw_parts = [s for s in raw_name.split("/") if s]
-        if not is_safe_parts(raw_parts):
-            skipped += 1
-            continue
-        parts = raw_parts[1:] if (strip_root and len(raw_parts) > 1) else raw_parts
-        if not is_safe_parts(parts):
-            skipped += 1
-            continue
-        ext = os.path.splitext(parts[-1])[1].lower()
-        if ext not in allowed_exts:
-            skipped += 1
-            continue
-        if total_bytes + info.file_size > max_total:
-            raise ValueError("ZIP expands beyond the 50 MB safety limit")
-        target = (dest / pathlib.Path(*parts)).resolve()
-        if dest not in target.parents:
-            skipped += 1
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        data = zf.read(info)
-        total_bytes += len(data)
-        if total_bytes > max_total:
-            raise ValueError("ZIP expands beyond the 50 MB safety limit")
-        target.write_bytes(data)
-        uploaded += 1
-
-print(json.dumps({"uploaded": uploaded, "skipped": skipped}))
-`;
-
-function extractZipToProject(zipBuffer, targetDir, env) {
-  const tempZip = path.join(path.dirname(targetDir), `.upload-${process.pid}-${Date.now()}.zip`);
-  const allowedExts = [...TEXT_EXTENSIONS, ...ASSET_MIME_TYPES.keys()];
-  try {
-    writeFileSync(tempZip, zipBuffer);
-    mkdirSync(targetDir, { recursive: true });
-    const proc = spawnSync(
-      'python3',
-      ['-c', ZIP_EXTRACT_SCRIPT, tempZip, targetDir, JSON.stringify(allowedExts), String(50 * 1024 * 1024)],
-      { env, encoding: 'utf8', timeout: 15_000 },
-    );
-    if (proc.error || proc.status !== 0) {
-      const msg = (proc.stderr || proc.error?.message || 'Failed to extract ZIP').trim();
-      const error = new Error(msg.split('\n').pop() || 'Failed to extract ZIP');
-      error.statusCode = 400;
-      throw error;
-    }
-    return JSON.parse(proc.stdout.trim() || '{"uploaded":0,"skipped":0}');
-  } finally {
-    rmSync(tempZip, { force: true });
+function readZipEntries(zipBuffer) {
+  const entries = [];
+  const unzip = new Unzip((file) => {
+    entries.push({
+      name: file.name,
+      originalSize: file.originalSize,
+    });
+  });
+  unzip.register(UnzipPassThrough);
+  unzip.register(UnzipInflate);
+  unzip.push(zipBuffer, true);
+  const attributes = readZipEntryAttributes(zipBuffer);
+  if (attributes.length !== entries.length) {
+    throw new Error('ZIP central directory does not match its entries');
   }
+  entries.forEach((entry, index) => {
+    entry.attrs = attributes[index];
+  });
+  return entries;
+}
+
+function readZipEntryAttributes(zipBuffer) {
+  const eocdSignature = 0x06054b50;
+  const zip64LocatorSignature = 0x07064b50;
+  const centralHeaderSignature = 0x02014b50;
+  const minimumEocdOffset = Math.max(0, zipBuffer.length - 22 - 0xffff);
+  let eocdOffset = -1;
+
+  for (let offset = zipBuffer.length - 22; offset >= minimumEocdOffset; offset -= 1) {
+    if (zipBuffer.readUInt32LE(offset) !== eocdSignature) continue;
+    const commentLength = zipBuffer.readUInt16LE(offset + 20);
+    if (offset + 22 + commentLength === zipBuffer.length) {
+      eocdOffset = offset;
+      break;
+    }
+  }
+  if (eocdOffset < 0) throw new Error('ZIP end-of-directory record is missing');
+
+  let entryCount = zipBuffer.readUInt16LE(eocdOffset + 10);
+  let centralOffset = zipBuffer.readUInt32LE(eocdOffset + 16);
+  if (entryCount === 0xffff || centralOffset === 0xffffffff) {
+    const locatorOffset = eocdOffset - 20;
+    if (locatorOffset < 0 || zipBuffer.readUInt32LE(locatorOffset) !== zip64LocatorSignature) {
+      throw new Error('ZIP64 locator is missing');
+    }
+    const zip64OffsetBig = zipBuffer.readBigUInt64LE(locatorOffset + 8);
+    if (zip64OffsetBig > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new Error('ZIP64 directory is too large');
+    }
+    const zip64Offset = Number(zip64OffsetBig);
+    if (zipBuffer.readUInt32LE(zip64Offset) !== 0x06064b50) {
+      throw new Error('ZIP64 end-of-directory record is invalid');
+    }
+    const zip64EntryCount = zipBuffer.readBigUInt64LE(zip64Offset + 32);
+    const zip64CentralOffset = zipBuffer.readBigUInt64LE(zip64Offset + 48);
+    if (
+      zip64EntryCount > BigInt(Number.MAX_SAFE_INTEGER)
+      || zip64CentralOffset > BigInt(Number.MAX_SAFE_INTEGER)
+    ) {
+      throw new Error('ZIP64 directory is too large');
+    }
+    entryCount = Number(zip64EntryCount);
+    centralOffset = Number(zip64CentralOffset);
+  }
+
+  const attributes = [];
+  let offset = centralOffset;
+  for (let index = 0; index < entryCount; index += 1) {
+    if (
+      offset + 46 > zipBuffer.length
+      || zipBuffer.readUInt32LE(offset) !== centralHeaderSignature
+    ) {
+      throw new Error('ZIP central directory entry is invalid');
+    }
+    const filenameLength = zipBuffer.readUInt16LE(offset + 28);
+    const extraLength = zipBuffer.readUInt16LE(offset + 30);
+    const commentLength = zipBuffer.readUInt16LE(offset + 32);
+    attributes.push(zipBuffer.readUInt32LE(offset + 38));
+    offset += 46 + filenameLength + extraLength + commentLength;
+  }
+  return attributes;
+}
+
+function zipEntryParts(name) {
+  return name.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
+}
+
+function isSafeZipParts(parts) {
+  return parts.length > 0
+    && parts[0] !== 'build'
+    && parts[0] !== '__MACOSX'
+    && parts.every((segment) => (
+      segment !== '.'
+      && segment !== '..'
+      && !segment.startsWith('.')
+      && !segment.includes('\\')
+      && !segment.includes('\0')
+    ));
+}
+
+function extractZipToProject(zipBuffer, targetDir) {
+  let entries;
+  try {
+    entries = readZipEntries(zipBuffer);
+  } catch (cause) {
+    throw zipError(`Invalid ZIP archive: ${cause.message}`);
+  }
+
+  const fileEntries = entries.filter((entry) => !entry.name.endsWith('/'));
+  const firstSegments = new Set();
+  for (const entry of fileEntries) {
+    const parts = zipEntryParts(entry.name);
+    if (parts.length && parts[0] !== '__MACOSX' && !parts[0].startsWith('.')) {
+      firstSegments.add(parts[0]);
+    }
+  }
+  const stripRoot = firstSegments.size === 1
+    && fileEntries.every((entry) => (
+      entry.name.startsWith('__MACOSX')
+      || entry.name.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').includes('/')
+    ));
+
+  const allowedExtensions = new Set([...TEXT_EXTENSIONS, ...ASSET_MIME_TYPES.keys()]);
+  let skipped = 0;
+  let declaredTotalBytes = 0;
+  for (const entry of fileEntries) {
+    if (((entry.attrs >>> 16) & 0xf000) === 0xa000) {
+      skipped += 1;
+      continue;
+    }
+
+    const rawParts = zipEntryParts(entry.name);
+    if (!isSafeZipParts(rawParts)) {
+      skipped += 1;
+      continue;
+    }
+    const parts = stripRoot && rawParts.length > 1 ? rawParts.slice(1) : rawParts;
+    if (!isSafeZipParts(parts)) {
+      skipped += 1;
+      continue;
+    }
+
+    const extension = path.extname(parts.at(-1)).toLowerCase();
+    if (!allowedExtensions.has(extension)) {
+      skipped += 1;
+      continue;
+    }
+
+    const target = path.resolve(targetDir, ...parts);
+    const relative = path.relative(path.resolve(targetDir), target);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+      skipped += 1;
+      continue;
+    }
+    entry.target = target;
+
+    if (Number.isFinite(entry.originalSize)) {
+      declaredTotalBytes += entry.originalSize;
+      if (declaredTotalBytes > MAX_ZIP_EXPANDED_BYTES) {
+        throw zipError('ZIP expands beyond the 50 MB safety limit');
+      }
+    }
+  }
+
+  const extracted = [];
+  let actualTotalBytes = 0;
+  let extractionError = null;
+  let entryIndex = 0;
+  const unzip = new Unzip((file) => {
+    const entry = entries[entryIndex];
+    entryIndex += 1;
+    if (!entry?.target) return;
+
+    const chunks = [];
+    let fileBytes = 0;
+    file.ondata = (error, chunk, final) => {
+      if (error) {
+        extractionError = zipError(`Invalid ZIP entry "${entry.name}": ${error.message}`);
+        file.terminate();
+        return;
+      }
+
+      fileBytes += chunk.length;
+      actualTotalBytes += chunk.length;
+      if (actualTotalBytes > MAX_ZIP_EXPANDED_BYTES) {
+        extractionError = zipError('ZIP expands beyond the 50 MB safety limit');
+        file.terminate();
+        return;
+      }
+      chunks.push(Buffer.from(chunk));
+      if (final) {
+        extracted.push({ target: entry.target, data: Buffer.concat(chunks, fileBytes) });
+      }
+    };
+    try {
+      file.start();
+    } catch (cause) {
+      extractionError = zipError(`Could not extract ZIP entry "${entry.name}": ${cause.message}`);
+    }
+  });
+  unzip.register(UnzipPassThrough);
+  unzip.register(UnzipInflate);
+  try {
+    unzip.push(zipBuffer, true);
+  } catch (cause) {
+    throw zipError(`Invalid ZIP archive: ${cause.message}`);
+  }
+  if (extractionError) throw extractionError;
+
+  mkdirSync(targetDir, { recursive: true });
+  for (const entry of extracted) {
+    mkdirSync(path.dirname(entry.target), { recursive: true });
+    writeFileSync(entry.target, entry.data);
+  }
+  return { uploaded: extracted.length, skipped };
 }
 
 function resolveFolder(projectDir, folderName) {
@@ -736,6 +872,12 @@ function safeDownloadFilename(projectName) {
 
 function killProcessTree(child, signal) {
   if (!child.pid) return;
+  if (process.platform === 'win32') {
+    const result = spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+      windowsHide: true,
+    });
+    if (!result.error && result.status === 0) return;
+  }
   if (process.platform !== 'win32') {
     try {
       process.kill(-child.pid, signal);
@@ -759,6 +901,7 @@ function runTexbuild({ projectDir, texbuildPath, env, args = [], timeoutMs = DEF
       env,
       detached: process.platform !== 'win32',
     });
+    activeTexbuildChildren.add(child);
     let output = '';
     let settled = false;
     let timedOut = false;
@@ -785,6 +928,7 @@ function runTexbuild({ projectDir, texbuildPath, env, args = [], timeoutMs = DEF
     const finish = (ok) => {
       if (settled) return;
       settled = true;
+      activeTexbuildChildren.delete(child);
       if (timer) clearTimeout(timer);
       resolve({
         ok,
@@ -1109,7 +1253,7 @@ export function createUiServer({
       }
       let summary;
       try {
-        summary = extractZipToProject(zipBuffer, dir, env);
+        summary = extractZipToProject(zipBuffer, dir);
       } catch (error) {
         rmSync(dir, { recursive: true, force: true });
         throw error;
@@ -1588,6 +1732,7 @@ export function createUiServer({
 
 const isDirectRun =
   process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const desktopMode = process.env.TEXSMITH_DESKTOP === '1' || process.argv.includes('--desktop');
 
 if (isDirectRun) {
   const rawPort = process.env.PORT ?? String(DEFAULT_PORT);
@@ -1599,6 +1744,7 @@ if (isDirectRun) {
   } else {
     const server = createUiServer({
       onRestart: () => {
+        if (desktopMode) return;
         server.closeAllConnections?.();
         server.close(() => {
           const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], {
@@ -1616,6 +1762,14 @@ if (isDirectRun) {
       console.error(`texsmith: Could not start UI server: ${error.message}`);
       process.exitCode = 1;
     });
+    const shutdown = () => {
+      for (const child of activeTexbuildChildren) {
+        killProcessTree(child, 'SIGTERM');
+      }
+      server.close();
+      server.closeAllConnections?.();
+    };
+    process.once('SIGTERM', shutdown);
     server.listen(port, HOST, () => {
       const address = server.address();
       const actualPort = typeof address === 'object' && address ? address.port : port;

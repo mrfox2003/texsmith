@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseDiagnostics } from '../diagnostics.mjs';
+import { parseDiagnostics, texInstallationInstructions } from '../diagnostics.mjs';
 
 test('parses file-line-error entries', () => {
   const input = [
@@ -110,4 +110,20 @@ test('attaches install hint for missing fontawesome5.sty', () => {
   assert.equal(items.length, 1);
   assert.equal(items[0].severity, 'error');
   assert.equal(items[0].hint, 'Install with: sudo apt install -y texlive-fonts-extra');
+});
+
+test('uses Windows TeX package guidance when parsing diagnostics for Windows', () => {
+  const input = "! LaTeX Error: File `fontawesome5.sty' not found.";
+  const items = parseDiagnostics(input, { platform: 'win32' });
+
+  assert.equal(items.length, 1);
+  assert.equal(
+    items[0].hint,
+    'Install the missing TeX package "fontawesome5.sty" with MiKTeX Console or TeX Live Manager.',
+  );
+});
+
+test('provides platform-specific TeX distribution installation instructions', () => {
+  assert.match(texInstallationInstructions('win32'), /MiKTeX or TeX Live/);
+  assert.match(texInstallationInstructions('linux'), /sudo apt install -y texlive-latex-base/);
 });

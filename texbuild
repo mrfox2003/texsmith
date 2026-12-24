@@ -3,13 +3,12 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { parseDiagnostics } from './diagnostics.mjs';
+import { parseDiagnostics, texInstallationInstructions } from './diagnostics.mjs';
 
 const BUILD_DIR = 'build';
 const MAIN_FILE = 'main.tex';
 const VALID_ENGINES = new Set(['pdflatex', 'xelatex', 'lualatex']);
-const INSTALL_COMMAND =
-  'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-science texlive-publishers texlive-bibtex-extra texlive-lang-english texlive-xetex texlive-luatex latexmk';
+const INSTALL_INSTRUCTIONS = texInstallationInstructions();
 
 const USAGE = `TeXsmith - offline LaTeX compiler
 
@@ -195,7 +194,7 @@ function runLatexmk(project, { json = false, engine = 'pdflatex' } = {}) {
   if (result.error) {
     const isMissing = result.error.code === 'ENOENT';
     const message = isMissing
-      ? `texbuild: latexmk not found.\nInstall TeX Live:\n  ${INSTALL_COMMAND}`
+      ? `texbuild: latexmk not found.\n${INSTALL_INSTRUCTIONS}`
       : `texbuild: Failed to run latexmk: ${result.error.message}`;
     if (json) {
       console.log(JSON.stringify({
@@ -209,7 +208,7 @@ function runLatexmk(project, { json = false, engine = 'pdflatex' } = {}) {
       }));
     } else if (isMissing) {
       console.error('texbuild: latexmk not found.');
-      console.error(`Install TeX Live:\n  ${INSTALL_COMMAND}`);
+      console.error(INSTALL_INSTRUCTIONS);
     } else {
       console.error(`texbuild: Failed to run latexmk: ${result.error.message}`);
     }

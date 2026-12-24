@@ -12,6 +12,8 @@ const UNDEFINED_CITE_RE = /Citation\s+[`']([^']+)'\s+on page\s+\S+\s+undefined(?
 const FILE_STACK_TOKEN_RE = /\(([^()\r\n]+?\.(?:tex|sty|cls|bib))\b/g;
 
 const MISSING_FILE_ERROR_RE = /File\s+[`']([^']+\.(?:sty|cls|def|fd|cfg))'\s+not found/i;
+const LINUX_TEX_INSTALL_COMMAND =
+  'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-science texlive-publishers texlive-bibtex-extra texlive-lang-english texlive-xetex texlive-luatex latexmk';
 
 const TEXLIVE_PACKAGE_HINTS = new Map([
   // texlive-fonts-extra
@@ -61,13 +63,29 @@ const TEXLIVE_PACKAGE_HINTS = new Map([
   ['fontspec.sty', 'texlive-xetex texlive-luatex'],
 ]);
 
-function hintForMessage(message) {
+export function texInstallationInstructions(platform = process.platform) {
+  if (platform === 'win32') {
+    return 'Install MiKTeX or TeX Live and ensure latexmk is available on PATH.';
+  }
+  if (platform === 'linux') {
+    return `Install TeX Live:\n  ${LINUX_TEX_INSTALL_COMMAND}`;
+  }
+  return 'Install TeX Live and ensure latexmk is available on PATH.';
+}
+
+function hintForMessage(message, platform) {
   const match = MISSING_FILE_ERROR_RE.exec(message);
   if (!match) return '';
   const missingFile = match[1].toLowerCase();
   const pkg = TEXLIVE_PACKAGE_HINTS.get(missingFile);
-  if (pkg) return `Install with: sudo apt install -y ${pkg}`;
-  return `Install the missing TeX package providing "${match[1]}" (e.g. sudo apt install -y texlive-latex-extra texlive-fonts-extra).`;
+  if (platform === 'win32') {
+    return `Install the missing TeX package "${match[1]}" with MiKTeX Console or TeX Live Manager.`;
+  }
+  if (platform === 'linux') {
+    if (pkg) return `Install with: sudo apt install -y ${pkg}`;
+    return `Install the missing TeX package providing "${match[1]}" (e.g. sudo apt install -y texlive-latex-extra texlive-fonts-extra).`;
+  }
+  return `Install the missing TeX package "${match[1]}" using your TeX distribution's package manager.`;
 }
 
 function normalizeFilePath(rawFile, projectDir) {
@@ -127,7 +145,7 @@ function trackCurrentFile(line, fileStack) {
   }
 }
 
-export function parseDiagnostics(text, { projectDir = '' } = {}) {
+export function parseDiagnostics(text, { projectDir = '', platform = process.platform } = {}) {
   if (!text || typeof text !== 'string') return [];
 
   const lines = text.split(/\r?\n/);
@@ -150,7 +168,7 @@ export function parseDiagnostics(text, { projectDir = '' } = {}) {
       if (i + 1 < lines.length && lines[i + 1].trim() && !lines[i + 1].startsWith('!')) {
         excerpt = lines[i + 1].trim().slice(0, 200);
       }
-      const hint = hintForMessage(message);
+      const hint = hintForMessage(message, platform);
       diagnostics.push({
         severity: 'error',
         file,
@@ -181,7 +199,7 @@ export function parseDiagnostics(text, { projectDir = '' } = {}) {
         }
       }
       const activeFile = pickActiveProjectFile(fileStack, projectDir);
-      const hint = hintForMessage(message);
+      const hint = hintForMessage(message, platform);
       diagnostics.push({
         severity: 'error',
         file: activeFile,

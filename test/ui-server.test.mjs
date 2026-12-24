@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { strToU8, zipSync } from 'fflate';
 import { createUiServer } from '../ui-server.mjs';
 
 function createFixture(t) {
@@ -924,25 +925,16 @@ test('renames and deletes whole folders while protecting the last .tex file', as
 
 test('imports a ZIP archive as a new project safely', async (t) => {
   const { projectDir, projectsDir, env } = createFixture(t);
-  const zipPath = path.join(path.dirname(projectsDir), 'sample.zip');
-  const { spawnSync } = await import('node:child_process');
-  const mk = spawnSync('python3', [
-    '-c',
-    `import zipfile, sys
-with zipfile.ZipFile(sys.argv[1], 'w') as zf:
-    zf.writestr('paper/resume.tex', '\\\\documentclass{article}\\\\begin{document}Hi\\\\end{document}\\n')
-    zf.writestr('paper/sections/intro.tex', '\\\\section{Intro}\\n')
-    zf.writestr('paper/build/stale.pdf', 'ignore')
-    zf.writestr('../escape.tex', 'bad')
-    zf.writestr('__MACOSX/._resume.tex', 'bad')
-`,
-    zipPath,
-  ], { encoding: 'utf8' });
-  assert.equal(mk.status, 0, mk.stderr);
+  const zipBytes = zipSync({
+    'paper/resume.tex': strToU8('\\documentclass{article}\\begin{document}Hi\\end{document}\n'),
+    'paper/sections/intro.tex': strToU8('\\section{Intro}\n'),
+    'paper/build/stale.pdf': strToU8('ignore'),
+    '../escape.tex': strToU8('bad'),
+    '__MACOSX/._resume.tex': strToU8('bad'),
+    'paper/link.tex': [strToU8('target'), { attrs: 0o120777 << 16, os: 3 }],
+  });
 
   const baseUrl = await startServer(t, { projectDir, projectsDir, env });
-  const zipBytes = readFileSync(zipPath);
-
   const res = await fetch(`${baseUrl}/api/import-zip?project=from-zip`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/zip' },
@@ -952,8 +944,22 @@ with zipfile.ZipFile(sys.argv[1], 'w') as zf:
   const data = await res.json();
   assert.equal(data.ok, true);
   assert.equal(data.uploaded, 2);
-  assert.ok(data.skipped >= 2);
+  assert.ok(data.skipped >= 3);
   assert.deepEqual(data.project.files, ['resume.tex', 'sections/intro.tex']);
   assert.equal(existsSync(path.join(projectsDir, 'from-zip', 'main.tex')), false);
   assert.equal(existsSync(path.join(projectsDir, 'escape.tex')), false);
+  assert.equal(existsSync(path.join(projectsDir, 'from-zip', 'link.tex')), false);
+});
+
+test('rejects an invalid ZIP archive without creating a project', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const response = await fetch(`${baseUrl}/api/import-zip?project=broken`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/zip' },
+    body: Buffer.from('not a zip archive'),
+  });
+  assert.equal(response.status, 400);
+  assert.equal(existsSync(path.join(projectsDir, 'broken')), false);
 });
