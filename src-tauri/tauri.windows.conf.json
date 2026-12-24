@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "bundle": {
-    "targets": ["nsis", "msi"],
+    "targets": ["nsis"],
     "windows": {
       "nsis": {
         "installerIcon": "icons/icon.ico",

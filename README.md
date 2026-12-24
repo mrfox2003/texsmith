@@ -11,7 +11,7 @@ TeXsmith combines `texbuild` (a CLI wrapper around `latexmk` + TeX Live / MiKTeX
 ### Option 1: Desktop App (Windows & Linux)
 Download the latest prebuilt artifact (`texsmith-v<version>-windows` or `texsmith-v<version>-linux`) from [GitHub Actions](https://github.com/mrfox2003/texsmith/actions) or [Releases](https://github.com/mrfox2003/texsmith/releases):
 
-- **Windows:** Run the NSIS setup `.exe` (or `.msi`).
+- **Windows:** Run the NSIS setup `.exe`.
   - On first launch, if `latexmk` or `pdflatex` is missing, TeXsmith opens the **Set up LaTeX compiler** wizard with a one-click **Install automatically** button that:
     1. Installs **MiKTeX** via `winget`
     2. Installs **Strawberry Perl** (required for `latexmk`) via `winget`
@@ -20,7 +20,7 @@ Download the latest prebuilt artifact (`texsmith-v<version>-windows` or `texsmit
   - Streams live progress, then prompts you to close and reopen TeXsmith so Windows loads the updated `PATH`.
   - Saved projects live in `Documents\TeXsmith\projects` (automatically follows OneDrive redirection).
   - Uninstalling prompts explicitly before deleting `Documents\TeXsmith` (defaults to **No**).
-- **Linux:** Run the `.AppImage` or install the `.deb` package (requires WebKitGTK runtime libraries).
+- **Linux:** Install the `.deb` package (requires WebKitGTK runtime libraries).
   - Install TeX Live once on Ubuntu/Debian (includes fonts, BibTeX, science/algorithm packages, IEEE/ACM publisher classes, XeLaTeX, LuaLaTeX, and `latexmk`):
 
 ```bash
@@ -124,8 +124,8 @@ npm run app        # run Tauri dev shell
 npm run build:app  # bundle Node runtime + build native installers
 ```
 
-- **Linux:** produces `.AppImage` and `.deb`.
-- **Windows:** produces NSIS setup `.exe` and `.msi` (with custom icon and optional projects-deletion prompt on uninstall).
+- **Linux:** produces `.deb`.
+- **Windows:** produces NSIS setup `.exe` (with custom icon and optional projects-deletion prompt on uninstall).
 - **CI:** `.github/workflows/build.yml` verifies version sync, runs tests on Linux, and builds both native installers on `ubuntu-22.04` and `windows-latest`, uploading versioned artifacts (`texsmith-v<version>-linux` and `texsmith-v<version>-windows`).
 
 ### Versioning (Single Source of Truth)
