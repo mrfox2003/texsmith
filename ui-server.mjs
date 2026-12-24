@@ -1095,6 +1095,10 @@ async function runWindowsDependencyAction(dep, action, env, { onProgress = () =>
         await runStep('Syncing MiKTeX package database...', miktexCmd, ['packages', 'update-package-database']);
         res = await runStep(`Retrying ${dep.name} install...`, miktexCmd, ['packages', 'install', dep.miktexPkg]);
       }
+      if (res.status === 0) {
+        const initexmfCmd = findMiktexTool('initexmf', env);
+        await runCommandAsync(initexmfCmd, ['--update-fndb'], { env, timeoutMs: 30_000 });
+      }
       return { ok: res.status === 0, output: outputs.join('\n\n') };
     }
     return { ok: false, output: `Unsupported action: ${action}` };
@@ -1445,7 +1449,7 @@ export function createUiServer({
             step: result.ok ? `${dep.name} ${action} finished.` : `${dep.name} ${action} failed.`,
             output: result.output,
             error: result.ok ? null : `${dep.name} ${action} failed. Check the log below.`,
-            needsRestart: result.ok,
+            needsRestart: result.ok && Boolean(dep.wingetId),
           };
         })
         .catch((error) => {

@@ -3321,7 +3321,12 @@ function wireDependenciesDialog() {
         await refreshDeps().catch(() => {});
         await initEngineAvailability({ openIfMissing: false });
         if (status.ok) {
-          setMsg(`${status.step} Close and reopen TeXsmith if PATH changed.`, 'success');
+          setMsg(
+            status.needsRestart
+              ? `${status.step} Close and reopen TeXsmith so PATH updates.`
+              : `${status.step} Ready to use!`,
+            'success',
+          );
         } else {
           setMsg(status.error || 'Operation failed.');
         }
