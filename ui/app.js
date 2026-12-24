@@ -938,8 +938,10 @@ function setActiveDocument(data) {
     openTabs.push(currentFile);
   }
   const label = data.label || data.name;
-  projectPath.textContent = label;
-  projectPath.title = label;
+  if (projectPath) {
+    projectPath.textContent = label;
+    projectPath.title = label;
+  }
   editorTitle.textContent = currentFile;
   renderFileTabs();
   expandedProjects.add(currentProject);
