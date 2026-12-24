@@ -3207,10 +3207,12 @@ function renderDependenciesList(info) {
   if (Array.isArray(info.managed) && info.managed.length > 0) {
     parts.push('<div class="dep-section-label">Managed packages (Windows)</div>');
     for (const dep of info.managed) {
-      const buttons = dep.installed
-        ? `<button class="dep-btn" type="button" data-dep-id="${dep.id}" data-dep-action="reinstall"${info.busy ? ' disabled' : ''}>Reinstall</button>
-           <button class="dep-btn dep-btn-danger" type="button" data-dep-id="${dep.id}" data-dep-action="uninstall"${info.busy ? ' disabled' : ''}>Uninstall</button>`
-        : `<button class="dep-btn" type="button" data-dep-id="${dep.id}" data-dep-action="install"${info.busy ? ' disabled' : ''}>Install</button>`;
+      const buttons = !dep.canManage
+        ? ''
+        : dep.installed
+          ? `<button class="dep-btn" type="button" data-dep-id="${dep.id}" data-dep-action="reinstall"${info.busy ? ' disabled' : ''}>Reinstall</button>
+             <button class="dep-btn dep-btn-danger" type="button" data-dep-id="${dep.id}" data-dep-action="uninstall"${info.busy ? ' disabled' : ''}>Uninstall</button>`
+          : `<button class="dep-btn" type="button" data-dep-id="${dep.id}" data-dep-action="install"${info.busy ? ' disabled' : ''}>Install</button>`;
       parts.push(`
         <div class="dep-row">
           <div class="dep-info">
@@ -3226,12 +3228,24 @@ function renderDependenciesList(info) {
   if (Array.isArray(info.tools) && info.tools.length > 0) {
     parts.push('<div class="dep-section-label">Compiler &amp; tools</div>');
     for (const tool of info.tools) {
+      let toolButtons = '';
+      if (tool.canManage) {
+        toolButtons = `<div class="dep-actions">${
+          tool.installed
+            ? `<button class="dep-btn" type="button" data-dep-id="${tool.id}" data-dep-action="reinstall"${info.busy ? ' disabled' : ''}>Reinstall</button>
+               <button class="dep-btn dep-btn-danger" type="button" data-dep-id="${tool.id}" data-dep-action="uninstall"${info.busy ? ' disabled' : ''}>Uninstall</button>`
+            : `<button class="dep-btn" type="button" data-dep-id="${tool.id}" data-dep-action="install"${info.busy ? ' disabled' : ''}>Install</button>`
+        }</div>`;
+      } else if (!tool.installed && tool.installVia) {
+        toolButtons = `<div class="dep-actions"><button class="dep-btn" type="button" data-dep-id="${tool.installVia}" data-dep-action="install"${info.busy ? ' disabled' : ''}>Install MiKTeX</button></div>`;
+      }
       parts.push(`
         <div class="dep-row">
           <div class="dep-info">
             <div class="dep-title"><span>${tool.name}</span>${badge(tool.installed)}</div>
             <div class="dep-desc">${tool.description || ''}</div>
           </div>
+          ${toolButtons}
         </div>
       `);
     }

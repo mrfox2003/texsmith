@@ -962,9 +962,28 @@ function detectEngines(env) {
 }
 
 const MANAGED_WINDOWS_DEPS = new Map([
-  ['miktex', { id: 'miktex', name: 'MiKTeX', wingetId: 'MiKTeX.MiKTeX', description: 'Windows LaTeX distribution (includes pdflatex, xelatex, lualatex, bibtex).' }],
+  ['miktex', { id: 'miktex', name: 'MiKTeX', wingetId: 'MiKTeX.MiKTeX', description: 'Windows LaTeX distribution (bundles pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, SyncTeX).' }],
   ['strawberry-perl', { id: 'strawberry-perl', name: 'Strawberry Perl (legacy)', wingetId: 'StrawberryPerl.StrawberryPerl', description: 'No longer required by TeXsmith. Safe to uninstall.' }],
+  ['biber', { id: 'biber', name: 'Biber', miktexPkg: 'biber', description: 'Modern biblatex bibliography processor.' }],
+  ['biblatex', { id: 'biblatex', name: 'biblatex', miktexPkg: 'biblatex', description: 'Flexible bibliography & citation package.' }],
+  ['fontawesome5', { id: 'fontawesome5', name: 'FontAwesome 5', miktexPkg: 'fontawesome5', description: 'Icons used by modern resumes & CVs.' }],
+  ['ieeetran', { id: 'ieeetran', name: 'IEEEtran', miktexPkg: 'ieeetran', description: 'IEEE conference & journal paper class.' }],
+  ['acmart', { id: 'acmart', name: 'acmart', miktexPkg: 'acmart', description: 'ACM conference & journal paper class.' }],
+  ['algorithms', { id: 'algorithms', name: 'algorithms', miktexPkg: 'algorithms', description: 'algorithmic & algorithm environments.' }],
+  ['moderncv', { id: 'moderncv', name: 'moderncv', miktexPkg: 'moderncv', description: 'Modern curriculum vitae / resume class.' }],
+  ['pgf', { id: 'pgf', name: 'TikZ / PGF', miktexPkg: 'pgf', description: 'Vector diagrams, charts & plots.' }],
 ]);
+
+function findMiktexTool(exeName, env) {
+  const candidates = [];
+  if (env.LOCALAPPDATA) {
+    candidates.push(path.join(env.LOCALAPPDATA, 'Programs', 'MiKTeX', 'miktex', 'bin', 'x64', `${exeName}.exe`));
+  }
+  if (env.ProgramFiles) {
+    candidates.push(path.join(env.ProgramFiles, 'MiKTeX', 'miktex', 'bin', 'x64', `${exeName}.exe`));
+  }
+  return candidates.find((candidate) => existsSync(candidate)) || exeName;
+}
 
 function checkToolAvailable(tool, env, args = ['--version']) {
   const probe = spawnSync(tool, args, {
@@ -990,27 +1009,57 @@ function detectWindowsPackageInstalled(id, env) {
   return false;
 }
 
+function checkMiktexPackageInstalled(pkgName, env) {
+  if (process.platform !== 'win32') return false;
+  const kpse = findMiktexTool('kpsewhich', env);
+  const probeFiles = {
+    biblatex: 'biblatex.sty',
+    fontawesome5: 'fontawesome5.sty',
+    ieeetran: 'IEEEtran.cls',
+    acmart: 'acmart.cls',
+    algorithms: 'algorithmic.sty',
+    moderncv: 'moderncv.cls',
+    pgf: 'tikz.sty',
+  };
+  const file = probeFiles[pkgName];
+  if (!file) return false;
+  const probe = spawnSync(kpse, [file], { env, encoding: 'utf8', timeout: 3000, windowsHide: true });
+  return !probe.error && probe.status === 0 && Boolean(probe.stdout?.trim());
+}
+
 function detectDependencies(env) {
+  const isWin = process.platform === 'win32';
+  const miktexPresent = isWin && detectWindowsPackageInstalled('miktex', env);
   const tools = [
-    { id: 'pdflatex', name: 'pdfLaTeX', description: 'Standard LaTeX compiler engine', installed: checkEngineAvailable('pdflatex', env), canManage: false },
-    { id: 'xelatex', name: 'XeLaTeX', description: 'Unicode & system-font engine (UI default)', installed: checkEngineAvailable('xelatex', env), canManage: false },
-    { id: 'lualatex', name: 'LuaLaTeX', description: 'Modern Lua-powered LaTeX engine', installed: checkEngineAvailable('lualatex', env), canManage: false },
-    { id: 'bibtex', name: 'BibTeX', description: 'Classic bibliography processor', installed: checkToolAvailable('bibtex', env, ['--version']), canManage: false },
-    { id: 'biber', name: 'Biber', description: 'Modern biblatex bibliography processor', installed: checkToolAvailable('biber', env, ['--version']), canManage: false },
-    { id: 'synctex', name: 'SyncTeX', description: 'Editor ↔ PDF jump support', installed: checkToolAvailable('synctex', env, ['--version']) || checkToolAvailable('synctex', env, ['help']), canManage: false },
+    { id: 'pdflatex', name: 'pdfLaTeX', description: 'Standard LaTeX compiler engine (bundled in MiKTeX)', installed: checkEngineAvailable('pdflatex', env), canManage: false, installVia: isWin ? 'miktex' : null },
+    { id: 'xelatex', name: 'XeLaTeX', description: 'Unicode & system-font engine (UI default, bundled in MiKTeX)', installed: checkEngineAvailable('xelatex', env), canManage: false, installVia: isWin ? 'miktex' : null },
+    { id: 'lualatex', name: 'LuaLaTeX', description: 'Modern Lua-powered LaTeX engine (bundled in MiKTeX)', installed: checkEngineAvailable('lualatex', env), canManage: false, installVia: isWin ? 'miktex' : null },
+    { id: 'bibtex', name: 'BibTeX', description: 'Classic bibliography processor (bundled in MiKTeX)', installed: checkToolAvailable('bibtex', env, ['--version']), canManage: false, installVia: isWin ? 'miktex' : null },
+    { id: 'biber', name: 'Biber', description: 'Modern biblatex bibliography processor', installed: checkToolAvailable('biber', env, ['--version']), canManage: isWin && miktexPresent },
+    { id: 'synctex', name: 'SyncTeX', description: 'Editor ↔ PDF jump support (bundled in MiKTeX)', installed: checkToolAvailable('synctex', env, ['--version']) || checkToolAvailable('synctex', env, ['help']), canManage: false, installVia: isWin ? 'miktex' : null },
   ];
 
   const managed = [];
-  if (process.platform === 'win32') {
+  if (isWin) {
     for (const dep of MANAGED_WINDOWS_DEPS.values()) {
-      managed.push({
-        id: dep.id,
-        name: dep.name,
-        description: dep.description,
-        wingetId: dep.wingetId,
-        installed: detectWindowsPackageInstalled(dep.id, env),
-        canManage: true,
-      });
+      if (dep.wingetId) {
+        managed.push({
+          id: dep.id,
+          name: dep.name,
+          description: dep.description,
+          wingetId: dep.wingetId,
+          installed: detectWindowsPackageInstalled(dep.id, env),
+          canManage: true,
+        });
+      } else if (dep.miktexPkg && dep.id !== 'biber') {
+        managed.push({
+          id: dep.id,
+          name: dep.name,
+          description: dep.description,
+          installed: miktexPresent ? checkMiktexPackageInstalled(dep.miktexPkg, env) : false,
+          canManage: miktexPresent,
+        });
+      }
     }
   }
   return { tools, managed };
@@ -1018,10 +1067,10 @@ function detectDependencies(env) {
 
 async function runWindowsDependencyAction(dep, action, env, { onProgress = () => {} } = {}) {
   const outputs = [];
-  const runWinget = async (stepLabel, args) => {
-    const header = `> winget ${args.join(' ')}\n`;
+  const runStep = async (stepLabel, cmd, args) => {
+    const header = `> ${cmd} ${args.join(' ')}\n`;
     onProgress({ step: stepLabel, output: [...outputs, header].join('\n\n') });
-    const res = await runCommandAsync('winget', args, {
+    const res = await runCommandAsync(cmd, args, {
       env,
       onOutput: (chunk) => {
         onProgress({ step: stepLabel, output: [...outputs, `${header}${chunk}`].join('\n\n') });
@@ -1031,9 +1080,29 @@ async function runWindowsDependencyAction(dep, action, env, { onProgress = () =>
     return res;
   };
 
+  if (dep.miktexPkg) {
+    const miktexCmd = findMiktexTool('miktex', env);
+    if (action === 'uninstall' || action === 'reinstall') {
+      const label = action === 'reinstall' ? `Removing ${dep.name} (1/2)...` : `Removing ${dep.name}...`;
+      const res = await runStep(label, miktexCmd, ['packages', 'remove', dep.miktexPkg]);
+      if (action === 'uninstall') {
+        return { ok: res.status === 0, output: outputs.join('\n\n') };
+      }
+      if (res.status !== 0) {
+        outputs.push('> Note: Remove reported a non-zero exit; continuing with install.');
+      }
+    }
+    if (action === 'install' || action === 'reinstall') {
+      const label = action === 'reinstall' ? `Installing ${dep.name} (2/2)...` : `Installing ${dep.name}...`;
+      const res = await runStep(label, miktexCmd, ['packages', 'install', dep.miktexPkg]);
+      return { ok: res.status === 0, output: outputs.join('\n\n') };
+    }
+    return { ok: false, output: `Unsupported action: ${action}` };
+  }
+
   if (action === 'uninstall' || action === 'reinstall') {
     const label = action === 'reinstall' ? `Uninstalling ${dep.name} (1/2)...` : `Uninstalling ${dep.name}...`;
-    const res = await runWinget(label, ['uninstall', '--id', dep.wingetId, '-e', '--accept-source-agreements']);
+    const res = await runStep(label, 'winget', ['uninstall', '--id', dep.wingetId, '-e', '--accept-source-agreements']);
     if (action === 'uninstall') {
       return { ok: res.status === 0, output: outputs.join('\n\n') };
     }
@@ -1052,7 +1121,7 @@ async function runWindowsDependencyAction(dep, action, env, { onProgress = () =>
       return { ok: res.ok, output: [...outputs, res.output].filter(Boolean).join('\n\n') };
     }
     const label = action === 'reinstall' ? `Installing ${dep.name} (2/2)...` : `Installing ${dep.name}...`;
-    const res = await runWinget(label, ['install', '--id', dep.wingetId, '-e', '--accept-package-agreements', '--accept-source-agreements']);
+    const res = await runStep(label, 'winget', ['install', '--id', dep.wingetId, '-e', '--accept-package-agreements', '--accept-source-agreements']);
     return { ok: res.status === 0, output: outputs.join('\n\n') };
   }
 
