@@ -84,3 +84,17 @@ test('returns empty array for clean or empty input', () => {
   assert.deepEqual(parseDiagnostics(''), []);
   assert.deepEqual(parseDiagnostics('Output written on build/main.pdf (1 page).'), []);
 });
+
+test('skips system texmf paths and stops warning continuation at Latexmk lines', () => {
+  const input = [
+    '(./main.tex (/usr/share/texlive/texmf-dist/tex/latex/titlesec/titlesec.sty',
+    "LaTeX Warning: File `photo.jpg' not found on input line 47.",
+    'Latexmk: Using bibtex to make bibliography file(s).',
+  ].join('\n');
+
+  const items = parseDiagnostics(input, { projectDir: '/tmp/proj' });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].file, 'main.tex');
+  assert.equal(items[0].line, 47);
+  assert.equal(items[0].message, "LaTeX Warning: File `photo.jpg' not found on input line 47.");
+});

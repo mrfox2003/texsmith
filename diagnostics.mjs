@@ -40,6 +40,18 @@ function dedupeDiagnostics(items) {
   return result;
 }
 
+const SYSTEM_TEX_PATH_RE = /(?:^|\/)(?:texmf-dist|texlive|miktex)\//i;
+const WARNING_STOP_RE = /^(?:!|Latexmk:|Output written|Transcript written|Collected error|Runaway|See the )/i;
+
+function pickActiveProjectFile(fileStack, projectDir) {
+  for (let i = fileStack.length - 1; i >= 0; i -= 1) {
+    const candidate = fileStack[i];
+    if (SYSTEM_TEX_PATH_RE.test(candidate)) continue;
+    return normalizeFilePath(candidate, projectDir);
+  }
+  return fileStack.length ? normalizeFilePath(fileStack[fileStack.length - 1], projectDir) : null;
+}
+
 function trackCurrentFile(line, fileStack) {
   let match;
   FILE_STACK_TOKEN_RE.lastIndex = 0;
@@ -107,7 +119,7 @@ export function parseDiagnostics(text, { projectDir = '' } = {}) {
           break;
         }
       }
-      const activeFile = fileStack.length ? normalizeFilePath(fileStack[fileStack.length - 1], projectDir) : null;
+      const activeFile = pickActiveProjectFile(fileStack, projectDir);
       diagnostics.push({
         severity: 'error',
         file: activeFile,
@@ -123,9 +135,9 @@ export function parseDiagnostics(text, { projectDir = '' } = {}) {
     if (warningMatch) {
       let message = `${warningMatch[1]} Warning: ${warningMatch[2].trim()}`;
       let lookahead = i + 1;
-      while (lookahead < Math.min(lines.length, i + 3)) {
+      while (!message.endsWith('.') && lookahead < Math.min(lines.length, i + 3)) {
         const cont = lines[lookahead].trim();
-        if (!cont || cont.startsWith('!') || LATEX_WARNING_RE.test(cont) || BOX_WARNING_RE.test(cont)) {
+        if (!cont || WARNING_STOP_RE.test(cont) || LATEX_WARNING_RE.test(cont) || BOX_WARNING_RE.test(cont)) {
           break;
         }
         if (WARNING_LINE_RE.test(cont) || /^[A-Za-z(]/.test(cont)) {
@@ -138,7 +150,7 @@ export function parseDiagnostics(text, { projectDir = '' } = {}) {
       }
       const lineMatch = WARNING_LINE_RE.exec(message);
       const lineNum = lineMatch ? Number.parseInt(lineMatch[1], 10) : null;
-      const activeFile = fileStack.length ? normalizeFilePath(fileStack[fileStack.length - 1], projectDir) : null;
+      const activeFile = pickActiveProjectFile(fileStack, projectDir);
 
       let kind = 'warning';
       if (UNDEFINED_REF_RE.test(message) || UNDEFINED_CITE_RE.test(message)) {
@@ -160,7 +172,7 @@ export function parseDiagnostics(text, { projectDir = '' } = {}) {
     if (boxMatch) {
       const boxLineMatch = BOX_LINES_RE.exec(trimmed);
       const lineNum = boxLineMatch ? Number.parseInt(boxLineMatch[1], 10) : null;
-      const activeFile = fileStack.length ? normalizeFilePath(fileStack[fileStack.length - 1], projectDir) : null;
+      const activeFile = pickActiveProjectFile(fileStack, projectDir);
       diagnostics.push({
         severity: 'warning',
         file: activeFile,
