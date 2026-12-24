@@ -56,14 +56,18 @@ impl ServerProcess {
         #[cfg(unix)]
         let stopped = unsafe { libc::kill(pid, libc::SIGTERM) } == 0;
         #[cfg(windows)]
-        let stopped = Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .status()
-            .map(|status| status.success())
-            .unwrap_or_else(|error| {
-                eprintln!("Could not stop TeXsmith server process tree: {error}");
-                false
-            });
+        let stopped = {
+            use std::os::windows::process::CommandExt;
+            Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .creation_flags(0x08000000)
+                .status()
+                .map(|status| status.success())
+                .unwrap_or_else(|error| {
+                    eprintln!("Could not stop TeXsmith server process tree: {error}");
+                    false
+                })
+        };
 
         if !stopped {
             if let Err(error) = child.kill() {
