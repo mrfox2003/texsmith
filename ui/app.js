@@ -27,6 +27,7 @@ const nextPageButton = document.querySelector('#next-page');
 const zoomOutButton = document.querySelector('#zoom-out');
 const zoomInButton = document.querySelector('#zoom-in');
 const editorTitle = document.querySelector('#editor-title');
+const fileTabs = document.querySelector('#file-tabs');
 const projectPath = document.querySelector('#project-path');
 const projectTree = document.querySelector('#project-tree');
 const unsavedDialog = document.querySelector('#unsaved-dialog');
@@ -87,6 +88,7 @@ const expandedProjects = new Set();
 const expandedFolders = new Set();
 let currentProject = '';
 let currentFile = 'main.tex';
+let openTabs = [];
 let currentFileMtimeMs = null;
 let currentDiagnostics = [];
 let outputDrawerOpen = false;
@@ -732,14 +734,55 @@ function renderTree() {
   );
 }
 
+function renderFileTabs() {
+  if (!fileTabs) return;
+  fileTabs.replaceChildren(
+    ...openTabs.map((file) => {
+      const tab = document.createElement('div');
+      const active = file === currentFile;
+      tab.className = active ? 'file-tab is-active' : 'file-tab';
+      tab.setAttribute('role', 'presentation');
+
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'file-tab-button';
+      openBtn.dataset.file = file;
+      openBtn.setAttribute('role', 'tab');
+      openBtn.setAttribute('aria-selected', String(active));
+      openBtn.title = file;
+      openBtn.textContent = file;
+      tab.appendChild(openBtn);
+
+      if (openTabs.length > 1) {
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'file-tab-close';
+        closeBtn.dataset.closeFile = file;
+        closeBtn.title = `Close ${file}`;
+        closeBtn.setAttribute('aria-label', `Close ${file}`);
+        closeBtn.textContent = '×';
+        tab.appendChild(closeBtn);
+      }
+      return tab;
+    }),
+  );
+}
+
 function setActiveDocument(data) {
+  const prevProject = currentProject;
   currentProject = data.name;
   currentFile = data.file || 'main.tex';
   currentFileMtimeMs = data.mtimeMs ?? null;
+  if (prevProject !== currentProject) {
+    openTabs = [currentFile];
+  } else if (!openTabs.includes(currentFile)) {
+    openTabs.push(currentFile);
+  }
   const label = data.label || data.name;
   projectPath.textContent = label;
   projectPath.title = label;
   editorTitle.textContent = currentFile;
+  renderFileTabs();
   expandedProjects.add(currentProject);
   const parts = currentFile.split('/');
   for (let i = 1; i < parts.length; i += 1) {
@@ -951,6 +994,9 @@ async function finishDelete(target) {
     return;
   }
 
+  if (target.type === 'file' && target.project === currentProject) {
+    openTabs = openTabs.filter((file) => file !== target.file);
+  }
   if (deletedActiveFile) {
     const project = projects.find((item) => item.name === target.project);
     const nextFile = project?.files.includes('main.tex') ? 'main.tex' : project?.files[0];
@@ -1371,9 +1417,15 @@ inputForm.addEventListener('submit', async (event) => {
   }
   if (target.mode === 'rename-file') {
     const wasActive = currentProject === target.project && currentFile === target.file;
+    if (currentProject === target.project) {
+      openTabs = openTabs.map((file) => (file === target.file ? name : file));
+    }
     await loadProjects();
     if (wasActive) await loadProject(target.project, name);
-    else setStatus('Ready');
+    else {
+      renderFileTabs();
+      setStatus('Ready');
+    }
     return;
   }
   await finishTreeChange(
@@ -1711,6 +1763,33 @@ function initEditorToolbar() {
     if (event.key === 'Escape') closeMenus();
   });
 }
+
+fileTabs?.addEventListener('click', async (event) => {
+  if (saving || compiling) return;
+  const closeBtn = event.target.closest('[data-close-file]');
+  if (closeBtn) {
+    const fileToClose = closeBtn.dataset.closeFile;
+    if (openTabs.length <= 1) return;
+    if (fileToClose === currentFile) {
+      const idx = openTabs.indexOf(fileToClose);
+      const nextFile = openTabs[idx - 1] || openTabs[idx + 1] || 'main.tex';
+      if (dirty) {
+        openUnsavedDialog({ project: currentProject, file: nextFile });
+        return;
+      }
+      openTabs = openTabs.filter((file) => file !== fileToClose);
+      await loadProject(currentProject, nextFile);
+    } else {
+      openTabs = openTabs.filter((file) => file !== fileToClose);
+      renderFileTabs();
+    }
+    return;
+  }
+
+  const tabBtn = event.target.closest('[data-file]');
+  if (!tabBtn) return;
+  await requestSwitch({ project: currentProject, file: tabBtn.dataset.file });
+});
 
 updatePdfControls();
 renderDiagnostics([]);
