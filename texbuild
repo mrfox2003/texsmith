@@ -104,7 +104,6 @@ function latexmkArgs(engine = 'pdflatex') {
     commandFlag,
     '-synctex=1',
     '-interaction=nonstopmode',
-    '-halt-on-error',
     '-file-line-error',
     '-outdir=build',
     MAIN_FILE,

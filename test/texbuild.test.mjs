@@ -85,7 +85,6 @@ test('compiles a project with safe latexmk options', (t) => {
     '-pdflatex=pdflatex -no-shell-escape %O %S',
     '-synctex=1',
     '-interaction=nonstopmode',
-    '-halt-on-error',
     '-file-line-error',
     '-outdir=build',
     'main.tex',
