@@ -5,6 +5,11 @@ const saveButton = document.querySelector('#save-button');
 const downloadPdfButton = document.querySelector('#download-pdf-button');
 const compileButton = document.querySelector('#compile-button');
 const outputEl = document.querySelector('#output');
+const issuesList = document.querySelector('#issues-list');
+const issuesCount = document.querySelector('#issues-count');
+const tabOutput = document.querySelector('#tab-output');
+const tabIssues = document.querySelector('#tab-issues');
+const cleanButton = document.querySelector('#clean-button');
 const buildMeta = document.querySelector('#build-meta');
 const previewEmpty = document.querySelector('#preview-empty');
 const pdfPages = document.querySelector('#pdf-pages');
@@ -57,6 +62,8 @@ let defaultProject = '';
 const expandedProjects = new Set();
 let currentProject = '';
 let currentFile = 'main.tex';
+let currentDiagnostics = [];
+let pendingJumpLine = null;
 let pendingTarget = null;
 let inputTarget = null;
 let inputBusy = false;
@@ -89,10 +96,87 @@ function setOutput(text) {
   outputEl.scrollTop = outputEl.scrollHeight;
 }
 
+function setOutputTab(tab) {
+  const showIssues = tab === 'issues';
+  tabOutput.classList.toggle('is-active', !showIssues);
+  tabOutput.setAttribute('aria-selected', String(!showIssues));
+  tabIssues.classList.toggle('is-active', showIssues);
+  tabIssues.setAttribute('aria-selected', String(showIssues));
+  outputEl.hidden = showIssues;
+  issuesList.hidden = !showIssues;
+}
+
+function renderDiagnostics(items = []) {
+  currentDiagnostics = Array.isArray(items) ? items : [];
+  const errors = currentDiagnostics.filter((item) => item.severity === 'error').length;
+  const warnings = currentDiagnostics.filter((item) => item.severity === 'warning').length;
+  const total = currentDiagnostics.length;
+
+  issuesCount.textContent = String(total);
+  issuesCount.hidden = total === 0;
+  issuesCount.dataset.tone = errors > 0 ? 'error' : warnings > 0 ? 'warning' : '';
+
+  if (total === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'issues-empty';
+    empty.textContent = 'No errors or warnings.';
+    issuesList.replaceChildren(empty);
+    return;
+  }
+
+  issuesList.replaceChildren(
+    ...currentDiagnostics.map((item) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = `issue-row is-${item.severity || 'info'}`;
+      const canJump = Boolean(item.line) && (!item.file || !item.file.includes('/'));
+      if (canJump) {
+        row.dataset.file = item.file || 'main.tex';
+        row.dataset.line = String(item.line);
+      } else {
+        row.disabled = true;
+      }
+
+      const severity = document.createElement('span');
+      severity.className = 'issue-severity';
+      severity.textContent = item.severity || 'info';
+
+      const loc = document.createElement('span');
+      loc.className = 'issue-location';
+      if (item.file && item.line) loc.textContent = `${item.file}:${item.line}`;
+      else if (item.file) loc.textContent = item.file;
+      else if (item.line) loc.textContent = `line ${item.line}`;
+      else loc.textContent = '';
+
+      const message = document.createElement('span');
+      message.className = 'issue-message';
+      message.textContent = item.message;
+
+      row.append(severity, loc, message);
+      return row;
+    }),
+  );
+}
+
+function jumpToEditorLine(lineNumber) {
+  const targetLine = Math.max(1, Number(lineNumber) || 1);
+  const lines = editor.value.split('\n');
+  let start = 0;
+  for (let i = 0; i < targetLine - 1 && i < lines.length; i += 1) {
+    start += lines[i].length + 1;
+  }
+  const lineLength = lines[Math.min(targetLine - 1, lines.length - 1)]?.length ?? 0;
+  editor.focus();
+  editor.setSelectionRange(start, start + lineLength);
+  const lineHeight = parseFloat(getComputedStyle(editor).lineHeight) || 21;
+  editor.scrollTop = Math.max(0, (targetLine - 4) * lineHeight);
+}
+
 function setBusy(isBusy) {
   saveButton.disabled = isBusy;
   downloadPdfButton.disabled = isBusy;
   compileButton.disabled = isBusy;
+  cleanButton.disabled = isBusy;
   newProjectButton.disabled = isBusy;
   projectTree.classList.toggle('is-busy', isBusy);
   projectTree.inert = isBusy;
@@ -457,9 +541,16 @@ async function loadProject(projectName, fileName = 'main.tex') {
     editor.value = data.source;
     setDirty(false);
     setOutput('Ready.');
+    renderDiagnostics([]);
     buildMeta.textContent = '';
     setStatus('Ready');
-    editor.focus();
+    if (pendingJumpLine !== null) {
+      const lineToJump = pendingJumpLine;
+      pendingJumpLine = null;
+      jumpToEditorLine(lineToJump);
+    } else {
+      editor.focus();
+    }
 
     if (isProjectChange && data.hasPdf) {
       const rendered = await loadPdf({ fitWidth: true });
@@ -644,12 +735,13 @@ async function discardAndSwitch() {
 
 async function savePdfFile() {
   const projectQuery = `project=${encodeURIComponent(currentProject)}`;
+  const downloadName = `${currentProject || 'main'}.pdf`;
 
   if (typeof window.showSaveFilePicker === 'function') {
     let handle = null;
     try {
       handle = await window.showSaveFilePicker({
-        suggestedName: 'main.pdf',
+        suggestedName: downloadName,
         types: [
           {
             description: 'PDF document',
@@ -677,7 +769,7 @@ async function savePdfFile() {
 
   const link = document.createElement('a');
   link.href = `/api/pdf?download=1&${projectQuery}&t=${Date.now()}`;
-  link.download = 'main.pdf';
+  link.download = downloadName;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -700,11 +792,13 @@ async function savePdf() {
     });
     setDirty(false);
     setOutput(data.output || (data.ok ? 'Compiled successfully.' : 'Compilation failed.'));
+    renderDiagnostics(data.diagnostics);
     if (data.durationMs != null) {
       buildMeta.textContent = `${(data.durationMs / 1000).toFixed(2)}s`;
     }
 
     if (!data.ok) {
+      setOutputTab(currentDiagnostics.length ? 'issues' : 'output');
       setStatus('Compile failed', 'error');
       return;
     }
@@ -747,6 +841,7 @@ async function compileProject() {
     });
     setDirty(false);
     setOutput(data.output || (data.ok ? 'Compiled successfully.' : 'Compilation failed.'));
+    renderDiagnostics(data.diagnostics);
     if (data.durationMs != null) {
       buildMeta.textContent = `${(data.durationMs / 1000).toFixed(2)}s`;
     }
@@ -754,6 +849,7 @@ async function compileProject() {
       const rendered = await loadPdf({ fitWidth: !pdfDocument });
       setStatus(rendered ? 'Compiled' : 'PDF load failed', rendered ? 'success' : 'error');
     } else {
+      setOutputTab(currentDiagnostics.length ? 'issues' : 'output');
       setStatus('Compile failed', 'error');
     }
   } catch (error) {
@@ -777,9 +873,71 @@ editor.addEventListener('keydown', (event) => {
   editor.dispatchEvent(new Event('input', { bubbles: true }));
 });
 
+async function saveFileOnly() {
+  if (!currentProject || saving || compiling) return;
+  saving = true;
+  setBusy(true);
+  setStatus('Saving...', 'busy');
+  try {
+    await saveCurrentSource();
+    setDirty(false);
+    setStatus('Saved', 'success');
+  } catch (error) {
+    setStatus('Save failed', 'error');
+    setOutput(error.message);
+  } finally {
+    saving = false;
+    setBusy(false);
+  }
+}
+
+async function cleanProject() {
+  if (!currentProject || saving || compiling) return;
+  saving = true;
+  setBusy(true);
+  setStatus('Cleaning...', 'busy');
+  buildMeta.textContent = '';
+  try {
+    const data = await request('/api/clean', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project: currentProject }),
+    });
+    showPdf(false);
+    renderDiagnostics([]);
+    setOutput(data.output || 'Build directory cleaned.');
+    setOutputTab('output');
+    setStatus('Cleaned', 'success');
+  } catch (error) {
+    setStatus('Clean failed', 'error');
+    setOutput(error.message);
+  } finally {
+    saving = false;
+    setBusy(false);
+  }
+}
+
 saveButton.addEventListener('click', savePdf);
 downloadPdfButton.addEventListener('click', savePdf);
 compileButton.addEventListener('click', compileProject);
+cleanButton.addEventListener('click', cleanProject);
+tabOutput.addEventListener('click', () => setOutputTab('output'));
+tabIssues.addEventListener('click', () => setOutputTab('issues'));
+issuesList.addEventListener('click', async (event) => {
+  const row = event.target.closest('.issue-row');
+  if (!row || row.disabled) return;
+  const targetFile = row.dataset.file || 'main.tex';
+  const targetLine = Number(row.dataset.line);
+  if (!Number.isFinite(targetLine)) return;
+
+  if (targetFile === currentFile) {
+    jumpToEditorLine(targetLine);
+    return;
+  }
+
+  pendingJumpLine = targetLine;
+  await requestSwitch({ project: currentProject, file: targetFile });
+});
 projectTree.addEventListener('click', async (event) => {
   if (saving || compiling) return;
   const actionButton = event.target.closest('.tree-action');
@@ -932,10 +1090,16 @@ zoomInButton.addEventListener('click', () => zoomBy(ZOOM_STEP));
 pdfPages.addEventListener('scroll', updateCurrentPageFromScroll);
 saveSwitchButton.addEventListener('click', saveAndSwitch);
 discardSwitchButton.addEventListener('click', discardAndSwitch);
-cancelSwitchButton.addEventListener('click', closeUnsavedDialog);
+cancelSwitchButton.addEventListener('click', () => {
+  pendingJumpLine = null;
+  closeUnsavedDialog();
+});
 unsavedDialog.addEventListener('cancel', (event) => {
   event.preventDefault();
-  if (!dialogBusy) closeUnsavedDialog();
+  if (!dialogBusy) {
+    pendingJumpLine = null;
+    closeUnsavedDialog();
+  }
 });
 
 document.addEventListener('keydown', (event) => {
@@ -944,7 +1108,7 @@ document.addEventListener('keydown', (event) => {
 
   if (event.key.toLowerCase() === 's') {
     event.preventDefault();
-    savePdf();
+    saveFileOnly();
   } else if (event.key === 'Enter') {
     event.preventDefault();
     compileProject();
@@ -969,4 +1133,5 @@ async function init() {
 }
 
 updatePdfControls();
+renderDiagnostics([]);
 init();

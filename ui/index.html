@@ -105,12 +105,21 @@
         </section>
       </main>
 
-      <section class="output-panel" aria-labelledby="output-title">
+      <section class="output-panel" aria-label="Build output and issues">
         <div class="pane-header output-header">
-          <h2 id="output-title">Build output</h2>
-          <span id="build-meta" class="muted"></span>
+          <div class="output-tabs" role="tablist" aria-label="Output view">
+            <button id="tab-output" class="output-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="output">Output</button>
+            <button id="tab-issues" class="output-tab" type="button" role="tab" aria-selected="false" aria-controls="issues-list">
+              Issues <span id="issues-count" class="issues-badge" hidden>0</span>
+            </button>
+          </div>
+          <div class="output-header-actions">
+            <span id="build-meta" class="muted"></span>
+            <button id="clean-button" class="output-action-button" type="button" title="Remove build artifacts for this project">Clean</button>
+          </div>
         </div>
-        <pre id="output" class="output" aria-live="polite">Ready.</pre>
+        <pre id="output" class="output" role="tabpanel" aria-labelledby="tab-output" aria-live="polite">Ready.</pre>
+        <div id="issues-list" class="issues-list" role="tabpanel" aria-labelledby="tab-issues" hidden></div>
       </section>
     </div>
 
