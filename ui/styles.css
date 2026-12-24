@@ -107,6 +107,41 @@ textarea {
   flex-wrap: wrap;
 }
 
+.layout-switcher {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-muted);
+}
+
+.layout-btn {
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.layout-btn:hover {
+  color: var(--text);
+}
+
+.layout-btn.is-active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+}
+
+.layout-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
 .status {
   padding: 4px 9px;
   border: 1px solid var(--border);
@@ -217,6 +252,26 @@ textarea {
 
 .resizer-horizontal {
   cursor: row-resize;
+}
+
+.workspace[data-layout="editor"] {
+  grid-template-columns: var(--sidebar-width) 5px minmax(0, 1fr);
+}
+
+.workspace[data-layout="editor"] .preview-pane,
+.workspace[data-layout="editor"] #resizer-preview {
+  display: none;
+}
+
+.workspace[data-layout="pdf"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace[data-layout="pdf"] .sidebar,
+.workspace[data-layout="pdf"] #resizer-sidebar,
+.workspace[data-layout="pdf"] .editor-pane,
+.workspace[data-layout="pdf"] #resizer-preview {
+  display: none;
 }
 
 .sidebar {

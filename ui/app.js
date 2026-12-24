@@ -1894,6 +1894,44 @@ function initCompileMenu() {
   syncMenu();
 }
 
+const LAYOUT_MODE_KEY = 'texsmith.layout.mode';
+
+function initLayoutSwitcher() {
+  const workspaceEl = document.querySelector('.workspace');
+  const switcher = document.querySelector('.layout-switcher');
+  if (!workspaceEl || !switcher) return;
+
+  const applyMode = (mode) => {
+    const valid = ['editor', 'split', 'pdf'].includes(mode) ? mode : 'split';
+    workspaceEl.dataset.layout = valid;
+    for (const btn of switcher.querySelectorAll('.layout-btn')) {
+      const active = btn.dataset.layout === valid;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    try {
+      localStorage.setItem(LAYOUT_MODE_KEY, valid);
+    } catch {
+      // Ignore storage quota errors.
+    }
+  };
+
+  let initial = 'split';
+  try {
+    initial = localStorage.getItem(LAYOUT_MODE_KEY) || 'split';
+  } catch {
+    initial = 'split';
+  }
+  applyMode(initial);
+
+  switcher.addEventListener('click', (event) => {
+    const btn = event.target.closest('.layout-btn');
+    if (!btn) return;
+    applyMode(btn.dataset.layout);
+  });
+}
+
+initLayoutSwitcher();
 initCompileMenu();
 initResizers();
 initPdfResizeObserver();

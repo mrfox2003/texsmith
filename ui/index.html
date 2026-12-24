@@ -17,6 +17,11 @@
           </div>
         </div>
         <div class="actions">
+          <div class="layout-switcher" role="group" aria-label="Workspace layout">
+            <button class="layout-btn" type="button" data-layout="editor" aria-pressed="false" title="Editor only">Editor</button>
+            <button class="layout-btn is-active" type="button" data-layout="split" aria-pressed="true" title="Split view">Split</button>
+            <button class="layout-btn" type="button" data-layout="pdf" aria-pressed="false" title="PDF only">PDF</button>
+          </div>
           <span id="build-meta" class="muted" hidden></span>
           <span id="status" class="status" role="status" aria-live="polite">Loading...</span>
           <button id="save-button" type="button" class="button button-secondary" title="Compile and save main.pdf">Save PDF</button>
