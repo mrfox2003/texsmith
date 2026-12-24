@@ -6,15 +6,13 @@ TeXsmith is a local-only LaTeX toolchain combining `texbuild` (a CLI wrapper aro
 
 ## Requirements
 
-- Node.js 20+
+- Node.js 20+ for running from source (desktop installers bundle Node.js)
 - TeX Live with `latexmk` and pdfLaTeX (optional: XeLaTeX, LuaLaTeX, `synctex`)
-- Python 3 (stdlib `zipfile` is used for safe `.zip` project import)
 
-Install the local dependencies and build the editor bundle:
+Install the local dependencies:
 
 ```bash
 npm install
-npm run build:editor
 ```
 
 Install TeX Live once on Ubuntu/Debian (includes fonts, BibTeX, science/algorithm packages, publisher classes, XeLaTeX, LuaLaTeX, and `latexmk`):
@@ -71,6 +69,26 @@ npm run ui
 
 Open `http://127.0.0.1:4173`. The server binds to `127.0.0.1` only.
 
+## Desktop App
+
+The Tauri desktop app wraps the existing UI and launches a bundled Node runtime and local server. Users do not need Node.js installed, but must install TeX Live on Linux or MiKTeX/TeX Live on Windows. The server remains bound to `127.0.0.1`; project files are stored in the user's Documents folder under `TeXsmith/projects`.
+
+For development, install Rust and the platform's Tauri prerequisites (GTK/WebKitGTK development libraries on Linux or the Windows C++ build tools), then run:
+
+```bash
+npm run app
+```
+
+Build installers on their native operating systems:
+
+```bash
+npm run build:app
+```
+
+- Linux builds produce an AppImage and Debian `.deb` package. Linux requires GTK/WebKitGTK development libraries to build and WebKitGTK runtime libraries to run.
+- Windows builds produce NSIS setup `.exe` and MSI installers. Windows requires WebView2; the installer can bootstrap it if needed.
+- The GitHub Actions workflow builds both platforms from the same revision using native Linux and Windows runners. Unsigned artifacts are suitable for testing; public distribution may require code signing.
+
 ### Environment Variables
 
 - `PORT` — override the local UI port (default: `4173`).
@@ -114,7 +132,7 @@ Open `http://127.0.0.1:4173`. The server binds to `127.0.0.1` only.
 - Bound exclusively to `127.0.0.1` (local-only tool).
 - Shell escape is disabled on every compiler engine (`-no-shell-escape` and `shell_escape=f`).
 - `latexmk` runs in `nonstopmode` so non-fatal issues (like missing images) still produce a draft PDF with warnings/errors surfaced in `Issues`.
-- Compile lock prevents concurrent builds/mutations; hung compiles are terminated by process group on timeout.
+- Compile lock prevents concurrent builds/mutations; hung compiles are terminated as a process tree on timeout.
 - Strict path-traversal, dotfile, `build/`, symlink, and size protections across file, folder, asset, and ZIP import routes.
 - Atomic temp-file-and-rename writes for text files; exclusive `wx` creation for new files and assets.
 - `projects/`, `node_modules/`, and `ui/vendor/` are git-ignored.
@@ -125,7 +143,7 @@ Open `http://127.0.0.1:4173`. The server binds to `127.0.0.1` only.
 npm test
 ```
 
-Runs 53 automated tests covering diagnostics parsing, `texbuild` CLI (`--json`, `--engine`, `--entry`, `--clean`), and the local UI server API (uses fake `latexmk`/`synctex`/engine binaries so tests run without TeX Live).
+Runs 56 automated tests covering diagnostics parsing, `texbuild` CLI (`--json`, `--engine`, `--entry`, `--clean`), and the local UI server API (uses fake `latexmk`/`synctex`/engine binaries so tests run without TeX Live).
 
 ## Developer
 
