@@ -468,6 +468,156 @@ textarea {
   color: var(--warning);
 }
 
+.editor-toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 34px;
+  padding: 3px 8px;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
+  overflow: visible;
+  flex-wrap: wrap;
+}
+
+.ed-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ed-btn:hover {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.ed-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.ed-btn-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+}
+
+.ed-tt {
+  font-family: Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+
+.ed-btn-bold {
+  font-family: Georgia, serif;
+  font-weight: 700;
+  font-size: 13.5px;
+}
+
+.ed-btn-italic {
+  font-family: Georgia, serif;
+  font-style: italic;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.ed-btn-omega {
+  font-family: Georgia, serif;
+  font-size: 14px;
+}
+
+.ed-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--border);
+  flex: 0 0 auto;
+}
+
+.ed-spacer {
+  flex: 1 1 auto;
+}
+
+.ed-menu-wrap {
+  position: relative;
+}
+
+.ed-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  min-width: 210px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+}
+
+.ed-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ed-menu-item:hover {
+  background: var(--surface-muted);
+}
+
+.ed-menu-item code {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.ed-symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 34px);
+  gap: 2px;
+  min-width: 0;
+  padding: 6px;
+}
+
+.ed-sym-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-family: Georgia, serif;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.ed-sym-btn:hover {
+  background: rgba(20, 122, 61, 0.12);
+  color: var(--accent);
+}
+
 .editor-host {
   flex: 1;
   min-height: 0;

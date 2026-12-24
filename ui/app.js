@@ -1644,8 +1644,77 @@ function initPdfResizeObserver() {
   observer.observe(pdfPages);
 }
 
+function initEditorToolbar() {
+  const toolbar = document.querySelector('#editor-toolbar');
+  if (!toolbar) return;
+
+  const closeMenus = () => {
+    for (const popover of toolbar.querySelectorAll('.ed-popover')) {
+      popover.hidden = true;
+    }
+    for (const btn of toolbar.querySelectorAll('[data-ed-menu]')) {
+      btn.setAttribute('aria-expanded', 'false');
+    }
+  };
+
+  toolbar.addEventListener('click', (event) => {
+    const menuBtn = event.target.closest('[data-ed-menu]');
+    if (menuBtn) {
+      const target = document.getElementById(menuBtn.dataset.edMenu);
+      const willOpen = target?.hidden;
+      closeMenus();
+      if (target && willOpen) {
+        target.hidden = false;
+        menuBtn.setAttribute('aria-expanded', 'true');
+      }
+      return;
+    }
+
+    const symBtn = event.target.closest('[data-ed-sym]');
+    if (symBtn && editorApi) {
+      editorApi.insertSnippet(symBtn.dataset.edSym);
+      closeMenus();
+      return;
+    }
+
+    const actionBtn = event.target.closest('[data-ed-action]');
+    if (!actionBtn || !editorApi) return;
+    closeMenus();
+    const action = actionBtn.dataset.edAction;
+    if (action === 'undo') editorApi.undo();
+    else if (action === 'redo') editorApi.redo();
+    else if (action === 'search') editorApi.openSearch();
+    else if (action === 'bold') editorApi.wrapSelection('\\textbf{', '}', 'text');
+    else if (action === 'italic') editorApi.wrapSelection('\\textit{', '}', 'text');
+    else if (action === 'math') editorApi.wrapSelection('$', '$', 'x');
+    else if (action === 'section') editorApi.wrapSelection('\\section{', '}', 'Title');
+    else if (action === 'subsection') editorApi.wrapSelection('\\subsection{', '}', 'Title');
+    else if (action === 'subsubsection') editorApi.wrapSelection('\\subsubsection{', '}', 'Title');
+    else if (action === 'paragraph') editorApi.wrapSelection('\\paragraph{', '}', 'Title');
+    else if (action === 'link') editorApi.wrapSelection('\\href{https://example.com}{', '}', 'link text');
+    else if (action === 'cite') editorApi.wrapSelection('\\cite{', '}', 'key');
+    else if (action === 'ref') editorApi.wrapSelection('\\ref{', '}', 'label');
+    else if (action === 'figure') {
+      editorApi.insertSnippet('\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{image.png}\n  \\caption{Caption}\n  \\label{fig:label}\n\\end{figure}\n', 56);
+    } else if (action === 'itemize') {
+      editorApi.insertSnippet('\\begin{itemize}\n  \\item \n\\end{itemize}\n', 24);
+    } else if (action === 'table') {
+      editorApi.insertSnippet('\\begin{table}[htbp]\n  \\centering\n  \\caption{Caption}\n  \\label{tab:label}\n  \\begin{tabular}{ll}\n    A & B \\\\\n    C & D \\\\\n  \\end{tabular}\n\\end{table}\n', 44);
+    }
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!toolbar.contains(event.target)) closeMenus();
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeMenus();
+  });
+}
+
 updatePdfControls();
 renderDiagnostics([]);
 initResizers();
 initPdfResizeObserver();
+initEditorToolbar();
 init();

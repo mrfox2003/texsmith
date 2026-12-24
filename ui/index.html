@@ -52,6 +52,81 @@
             <h2 id="editor-title">main.tex</h2>
             <span id="dirty-indicator" class="muted"></span>
           </div>
+          <div id="editor-toolbar" class="editor-toolbar" role="toolbar" aria-label="LaTeX formatting toolbar">
+            <button class="ed-btn" type="button" data-ed-action="undo" title="Undo (Ctrl+Z)" aria-label="Undo">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+            </button>
+            <button class="ed-btn" type="button" data-ed-action="redo" title="Redo (Ctrl+Y)" aria-label="Redo">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
+            </button>
+            <span class="ed-divider" aria-hidden="true"></span>
+            <div class="ed-menu-wrap">
+              <button class="ed-btn ed-btn-text" type="button" data-ed-menu="heading-menu" aria-haspopup="menu" aria-expanded="false" title="Insert heading">
+                <span class="ed-tt">TT</span>
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              </button>
+              <div id="heading-menu" class="ed-popover" role="menu" hidden>
+                <button class="ed-menu-item" type="button" role="menuitem" data-ed-action="section">Section <code>\section{}</code></button>
+                <button class="ed-menu-item" type="button" role="menuitem" data-ed-action="subsection">Subsection <code>\subsection{}</code></button>
+                <button class="ed-menu-item" type="button" role="menuitem" data-ed-action="subsubsection">Subsubsection <code>\subsubsection{}</code></button>
+                <button class="ed-menu-item" type="button" role="menuitem" data-ed-action="paragraph">Paragraph <code>\paragraph{}</code></button>
+              </div>
+            </div>
+            <button class="ed-btn ed-btn-bold" type="button" data-ed-action="bold" title="Bold (\textbf{})" aria-label="Bold">B</button>
+            <button class="ed-btn ed-btn-italic" type="button" data-ed-action="italic" title="Italic (\textit{})" aria-label="Italic">I</button>
+            <span class="ed-divider" aria-hidden="true"></span>
+            <button class="ed-btn" type="button" data-ed-action="math" title="Inline math ($...$)" aria-label="Inline math">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 4H6l7 8-7 8h12" /></svg>
+            </button>
+            <div class="ed-menu-wrap">
+              <button class="ed-btn ed-btn-omega" type="button" data-ed-menu="symbol-menu" aria-haspopup="menu" aria-expanded="false" title="Insert symbol" aria-label="Insert symbol">&Omega;</button>
+              <div id="symbol-menu" class="ed-popover ed-symbol-grid" role="menu" hidden>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\alpha" title="\alpha">&alpha;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\beta" title="\beta">&beta;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\gamma" title="\gamma">&gamma;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\delta" title="\delta">&delta;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\theta" title="\theta">&theta;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\lambda" title="\lambda">&lambda;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\sigma" title="\sigma">&sigma;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\omega" title="\omega">&omega;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\infty" title="\infty">&infin;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\sum" title="\sum">&sum;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\int" title="\int">&int;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\pm" title="\pm">&plusmn;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\times" title="\times">&times;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\leq" title="\leq">&le;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\geq" title="\geq">&ge;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\neq" title="\neq">&ne;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\approx" title="\approx">&asymp;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\rightarrow" title="\rightarrow">&rarr;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\in" title="\in">&isin;</button>
+                <button class="ed-sym-btn" type="button" data-ed-sym="\forall" title="\forall">&forall;</button>
+              </div>
+            </div>
+            <span class="ed-divider" aria-hidden="true"></span>
+            <button class="ed-btn" type="button" data-ed-action="link" title="Insert link (\href{}{})" aria-label="Insert link">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
+            </button>
+            <button class="ed-btn" type="button" data-ed-action="cite" title="Insert citation (\cite{})" aria-label="Insert citation">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M12 7v6" /><path d="M9 10h6" /></svg>
+            </button>
+            <button class="ed-btn" type="button" data-ed-action="ref" title="Insert reference (\ref{})" aria-label="Insert reference">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>
+            </button>
+            <button class="ed-btn" type="button" data-ed-action="figure" title="Insert figure (\includegraphics)" aria-label="Insert figure">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></svg>
+            </button>
+            <button class="ed-btn" type="button" data-ed-action="itemize" title="Insert bullet list (itemize)" aria-label="Insert list">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="9" y1="6" x2="20" y2="6" /><line x1="9" y1="12" x2="20" y2="12" /><line x1="9" y1="18" x2="20" y2="18" /><circle cx="4.5" cy="6" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="18" r="1" /></svg>
+            </button>
+            <button class="ed-btn" type="button" data-ed-action="table" title="Insert table" aria-label="Insert table">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><line x1="3" y1="9" x2="21" y2="9" /><line x1="3" y1="15" x2="21" y2="15" /><line x1="12" y1="3" x2="12" y2="21" /></svg>
+            </button>
+            <div class="ed-spacer"></div>
+            <button class="ed-btn" type="button" data-ed-action="search" title="Find and replace (Ctrl+F)" aria-label="Find and replace">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            </button>
+          </div>
           <div id="editor-host" class="editor-host" aria-label="LaTeX source editor"></div>
         </section>
 
