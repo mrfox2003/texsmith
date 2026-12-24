@@ -210,3 +210,7 @@ Runs 56 automated tests covering diagnostics parsing (including Windows/Linux hi
 - **Name:** Niranjan BR
 - **GitHub:** [@mrfox2003](https://github.com/mrfox2003)
 - **Repository:** https://github.com/mrfox2003/texsmith
+
+## License
+
+Licensed under the [MIT License](LICENSE.md).
