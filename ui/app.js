@@ -2518,6 +2518,64 @@ function initHistoryPanel() {
   });
 }
 
+const DOC_FONT_PRESETS = {
+  lmodern: '\\usepackage[T1]{fontenc}\n\\usepackage{lmodern}',
+  mathptmx: '\\usepackage[T1]{fontenc}\n\\usepackage{mathptmx}',
+  mathpazo: '\\usepackage[T1]{fontenc}\n\\usepackage{mathpazo}',
+  charter: '\\usepackage[T1]{fontenc}\n\\usepackage{charter}',
+  tgtermes: '\\usepackage[T1]{fontenc}\n\\usepackage{tgtermes}',
+  tgpagella: '\\usepackage[T1]{fontenc}\n\\usepackage{tgpagella}',
+  helvet: '\\usepackage[T1]{fontenc}\n\\usepackage[scaled]{helvet}\n\\renewcommand{\\familydefault}{\\sfdefault}',
+  tgheros: '\\usepackage[T1]{fontenc}\n\\usepackage{tgheros}\n\\renewcommand{\\familydefault}{\\sfdefault}',
+};
+
+const FONT_BLOCK_RE = /\n?% texsmith-font:start\n[\s\S]*?% texsmith-font:end\n?/;
+
+function applyDocumentFontToSource(source, fontKey) {
+  const cleaned = source.replace(FONT_BLOCK_RE, '\n');
+  if (!fontKey || !DOC_FONT_PRESETS[fontKey]) return cleaned;
+
+  const block = `\n% texsmith-font:start\n${DOC_FONT_PRESETS[fontKey]}\n% texsmith-font:end\n`;
+  const beginDocIdx = cleaned.indexOf('\\begin{document}');
+  if (beginDocIdx >= 0) {
+    return `${cleaned.slice(0, beginDocIdx).trimEnd()}\n${block}\n${cleaned.slice(beginDocIdx)}`;
+  }
+  return `${cleaned.trimEnd()}\n${block}`;
+}
+
+function initDocumentFontSetting() {
+  const select = document.querySelector('#settings-doc-font');
+  if (!select) return;
+
+  select.addEventListener('change', async () => {
+    const fontKey = select.value;
+    if (!currentProject) return;
+    try {
+      if (currentFile === 'main.tex') {
+        const nextSource = applyDocumentFontToSource(getEditorValue(), fontKey);
+        setEditorValue(nextSource);
+        setDirty(true);
+        scheduleAutoSaveAndCompile();
+        setStatus(fontKey ? `Font: ${fontKey}` : 'Font preset removed', 'success');
+      } else {
+        const data = await request(`/api/project?project=${encodeURIComponent(currentProject)}&file=main.tex`);
+        const nextSource = applyDocumentFontToSource(data.source || '', fontKey);
+        await request(`/api/project?project=${encodeURIComponent(currentProject)}&file=main.tex`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: nextSource, expectedMtimeMs: data.mtimeMs }),
+        });
+        setStatus(fontKey ? `Font: ${fontKey} (main.tex)` : 'Font preset removed', 'success');
+        if (autoCompileOnSave) runAutoCompile();
+      }
+    } catch (error) {
+      setStatus('Font update failed', 'error');
+      setOutput(error.message);
+    }
+  });
+}
+
+initDocumentFontSetting();
 initHistoryPanel();
 initSearchAndOutline();
 initIconRail();
