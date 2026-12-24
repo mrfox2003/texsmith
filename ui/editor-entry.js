@@ -12,7 +12,9 @@ import {
   history,
   historyKeymap,
   indentWithTab,
+  redo,
   toggleComment,
+  undo,
 } from '@codemirror/commands';
 import {
   StreamLanguage,
@@ -25,7 +27,7 @@ import {
 } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
+import { openSearchPanel, search, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { lintGutter, setDiagnostics } from '@codemirror/lint';
 
 const LATEX_COMPLETIONS = [
@@ -216,6 +218,41 @@ export function createLatexEditor(parent, { value = '', onChange, onSave, onComp
       }
     },
     focus() {
+      view.focus();
+    },
+    undo() {
+      undo(view);
+      view.focus();
+    },
+    redo() {
+      redo(view);
+      view.focus();
+    },
+    openSearch() {
+      openSearchPanel(view);
+    },
+    wrapSelection(prefix, suffix, placeholder = '') {
+      const { from, to } = view.state.selection.main;
+      const selected = view.state.doc.sliceString(from, to);
+      const inner = selected || placeholder;
+      const insert = `${prefix}${inner}${suffix}`;
+      const selectStart = from + prefix.length;
+      const selectEnd = selectStart + inner.length;
+      view.dispatch({
+        changes: { from, to, insert },
+        selection: selected
+          ? { anchor: from + insert.length }
+          : { anchor: selectStart, head: selectEnd },
+      });
+      view.focus();
+    },
+    insertSnippet(text, cursorOffset = null) {
+      const { from, to } = view.state.selection.main;
+      const anchor = cursorOffset === null ? from + text.length : from + cursorOffset;
+      view.dispatch({
+        changes: { from, to, insert: text },
+        selection: { anchor },
+      });
       view.focus();
     },
     jumpToLine(lineNumber) {
