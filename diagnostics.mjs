@@ -47,6 +47,9 @@ const TEXLIVE_PACKAGE_HINTS = new Map([
   ['makecell.sty', 'texlive-latex-extra'],
   // texlive-bibtex-extra
   ['biblatex.sty', 'texlive-bibtex-extra'],
+  // Engine-specific packages
+  ['luatexbase.sty', 'texlive-luatex'],
+  ['fontspec.sty', 'texlive-xetex texlive-luatex'],
 ]);
 
 function hintForMessage(message) {
