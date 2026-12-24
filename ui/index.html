@@ -487,6 +487,10 @@
           </div>
           <div id="resizer-output" class="resizer resizer-horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize output panel" hidden></div>
           <section id="output-panel" class="output-panel" aria-label="Build output and issues" hidden>
+            <div class="output-actions">
+              <button id="copy-issues-button" class="output-action-btn" type="button" title="Copy all errors and warnings">Copy issues</button>
+              <button id="copy-output-button" class="output-action-btn" type="button" title="Copy full output log">Copy output</button>
+            </div>
             <pre id="output" class="output" role="tabpanel" aria-labelledby="tab-output" aria-live="polite">Ready.</pre>
             <div id="issues-list" class="issues-list" role="tabpanel" aria-labelledby="tab-issues" hidden></div>
           </section>

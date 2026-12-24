@@ -2206,6 +2206,33 @@ textarea {
   color: var(--output-text);
 }
 
+.output-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 5px 10px 4px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  flex: 0 0 auto;
+}
+
+.output-action-btn {
+  padding: 2px 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--output-text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.output-action-btn:hover {
+  background: rgba(148, 163, 184, 0.18);
+  border-color: var(--accent);
+}
+
 .output-header {
   background: #18222d;
   border-bottom-color: #2a3745;

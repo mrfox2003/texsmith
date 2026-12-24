@@ -3661,6 +3661,43 @@ function initWindowControls() {
   syncMaxIcon();
 }
 
+function formatDiagnosticsForCopy(items) {
+  if (!Array.isArray(items) || items.length === 0) return 'No issues or warnings.';
+  return items.map((item) => {
+    const level = (item.severity || 'warning').toUpperCase();
+    const loc = item.file
+      ? (item.line ? `${item.file}:${item.line}` : item.file)
+      : (item.line ? `line ${item.line}` : '');
+    const header = loc ? `${level} ${loc}` : level;
+    const hint = item.hint ? `\n  Hint: ${item.hint}` : '';
+    return `${header}\n  ${item.message || ''}${hint}`;
+  }).join('\n\n');
+}
+
+function initOutputCopyButtons() {
+  const copyIssuesBtn = document.querySelector('#copy-issues-button');
+  const copyOutputBtn = document.querySelector('#copy-output-button');
+
+  const copyWithFeedback = async (btn, text, defaultLabel) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = 'Copied!';
+    } catch {
+      btn.textContent = 'Copy failed';
+    }
+    setTimeout(() => { btn.textContent = defaultLabel; }, 1400);
+  };
+
+  copyIssuesBtn?.addEventListener('click', () => {
+    copyWithFeedback(copyIssuesBtn, formatDiagnosticsForCopy(currentDiagnostics), 'Copy issues');
+  });
+
+  copyOutputBtn?.addEventListener('click', () => {
+    copyWithFeedback(copyOutputBtn, outputEl?.textContent || '', 'Copy output');
+  });
+}
+
+initOutputCopyButtons();
 initWindowControls();
 initAppVersion();
 initEngineAvailability();
