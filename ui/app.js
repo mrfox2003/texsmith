@@ -3278,6 +3278,34 @@ function initAppMenubar() {
         <kbd>Double-click PDF</kbd><span>Inverse SyncTeX jump to source line</span>
       </div>
     `),
+    'help-faq': () => openHelp('Troubleshooting & FAQ', `
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>Unicode character error (e.g. U+2090 subscript)</summary>
+          <p><code>pdfLaTeX</code> cannot render pasted Unicode subscripts or special symbols directly. Replace them with LaTeX math (for example <code>Tₘₐₓ</code> → <code>$T_{\\mathrm{max}}$</code>), or switch the engine in <strong>Recompile ▾</strong> to <strong>XeLaTeX</strong> / <strong>LuaLaTeX</strong>.</p>
+        </details>
+        <details class="faq-item">
+          <summary>latexmk or pdflatex not found</summary>
+          <p>Install MiKTeX + Strawberry Perl on Windows (via the first-run setup dialog) or TeX Live on Linux, then <strong>close and reopen TeXsmith</strong> so it picks up the updated <code>PATH</code>. On Basic MiKTeX, run <code>miktex packages install latexmk</code> if only <code>latexmk</code> is missing.</p>
+        </details>
+        <details class="faq-item">
+          <summary>Missing .sty / .cls file (fontawesome5, IEEEtran, algorithmic)</summary>
+          <p>On Windows, MiKTeX installs missing packages and fonts automatically when on-the-fly install is enabled. On Linux, run the full <code>apt</code> setup command shown in <strong>Help → Compiler &amp; engines</strong>.</p>
+        </details>
+        <details class="faq-item">
+          <summary>"So far, you have not checked for MiKTeX updates"</summary>
+          <p>This is a harmless default MiKTeX notice, not a compile error. Open <strong>MiKTeX Console → Updates → Check for updates</strong> once to clear it.</p>
+        </details>
+        <details class="faq-item">
+          <summary>Overfull \\hbox or "'h' float specifier changed to 'ht'"</summary>
+          <p>These are normal LaTeX layout warnings — your PDF still builds. Adjust spacing, line breaks, or figure sizes if you want to clean them up.</p>
+        </details>
+        <details class="faq-item">
+          <summary>Desktop app fails to open on Windows</summary>
+          <p>Check <code>%TEMP%\\texsmith-startup.log</code> for the exact startup error message.</p>
+        </details>
+      </div>
+    `),
     'help-engines': async () => {
       try {
         const data = await request('/api/engines');

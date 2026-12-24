@@ -74,6 +74,9 @@ export function texInstallationInstructions(platform = process.platform) {
 }
 
 function hintForMessage(message, platform) {
+  if (/Unicode character\s+.+\(U\+[0-9A-F]+\)/i.test(message)) {
+    return 'Replace pasted Unicode subscripts/symbols with LaTeX math (e.g. $T_{\\mathrm{max}}$) or switch engine to XeLaTeX/LuaLaTeX.';
+  }
   const match = MISSING_FILE_ERROR_RE.exec(message);
   if (!match) return '';
   const missingFile = match[1].toLowerCase();
