@@ -1072,7 +1072,7 @@ inputForm.addEventListener('submit', async (event) => {
 
   const target = inputTarget;
   let name = raw;
-  if (target.mode === 'file' && !name.endsWith('.tex')) name += '.tex';
+  if (target.mode === 'file' && !fileExt(name)) name += '.tex';
   showDialogError(inputError, '');
   setInputBusy(true);
   setStatus(target.mode === 'project' ? 'Creating project...' : 'Creating file...', 'busy');
@@ -1148,21 +1148,31 @@ fileUpload.addEventListener('change', async () => {
   fileUpload.value = '';
   if (!file || !uploadTargetProject) return;
   const project = uploadTargetProject;
-  if (!file.name.endsWith('.tex')) {
+  const binary = isBinaryAsset(file.name);
+  const supportedText = isSupportedTextFile(file.name);
+  if (!binary && !supportedText) {
     setStatus('Upload failed', 'error');
-    setOutput('Only .tex files can be uploaded.');
+    setOutput(`Unsupported file type: ${file.name}`);
     return;
   }
 
   setBusy(true);
   setStatus('Uploading...', 'busy');
   try {
-    const source = await file.text();
-    await request(`/api/project?project=${encodeURIComponent(project)}&file=${encodeURIComponent(file.name)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source }),
-    });
+    if (binary) {
+      await request(`/api/asset?project=${encodeURIComponent(project)}&file=${encodeURIComponent(file.name)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file,
+      });
+    } else {
+      const source = await file.text();
+      await request(`/api/project?project=${encodeURIComponent(project)}&file=${encodeURIComponent(file.name)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source }),
+      });
+    }
   } catch (error) {
     setStatus('Upload failed', 'error');
     setOutput(error.message);
@@ -1171,6 +1181,18 @@ fileUpload.addEventListener('change', async () => {
   }
 
   setBusy(false);
+  if (binary) {
+    try {
+      await loadProjects();
+      expandedProjects.add(project);
+      renderTree();
+      setStatus('Asset uploaded', 'success');
+    } catch (error) {
+      setStatus('Load failed', 'error');
+      setOutput(error.message);
+    }
+    return;
+  }
   await finishTreeChange({ project, file: file.name });
 });
 prevPageButton.addEventListener('click', () => goToPage(currentPage - 1));
