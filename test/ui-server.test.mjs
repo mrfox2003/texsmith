@@ -364,9 +364,26 @@ test('creates and deletes .tex files', async (t) => {
   assert.equal(existsSync(path.join(demoDir, 'section.tex')), false);
   assert.equal(readFileSync(path.join(demoDir, 'main.tex'), 'utf8'), 'main source\n');
 
-  const deleteMain = await fetch(`${baseUrl}/api/project?project=demo&file=main.tex`, { method: 'DELETE' });
-  assert.equal(deleteMain.status, 400);
-  assert.equal(existsSync(path.join(demoDir, 'main.tex')), true);
+  // Delete main.tex when another .tex file exists
+  await fetch(`${baseUrl}/api/project?project=demo&file=alt.tex`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: 'alt\n' }),
+  });
+  const deleteMainWithAlt = await fetch(`${baseUrl}/api/project?project=demo&file=main.tex`, { method: 'DELETE' });
+  assert.equal(deleteMainWithAlt.status, 200);
+  assert.equal(existsSync(path.join(demoDir, 'main.tex')), false);
+  assert.equal(existsSync(path.join(demoDir, 'alt.tex')), true);
+
+  // Clean out any other .tex files so alt.tex is the last remaining .tex file
+  const projData = await (await fetch(`${baseUrl}/api/projects`)).json();
+  const demoFiles = projData.projects.find((p) => p.name === 'demo').files.filter((f) => f.endsWith('.tex') && f !== 'alt.tex');
+  for (const extra of demoFiles) {
+    await fetch(`${baseUrl}/api/project?project=demo&file=${encodeURIComponent(extra)}`, { method: 'DELETE' });
+  }
+  const deleteLast = await fetch(`${baseUrl}/api/project?project=demo&file=alt.tex`, { method: 'DELETE' });
+  assert.equal(deleteLast.status, 400);
+  assert.equal(existsSync(path.join(demoDir, 'alt.tex')), true);
 
   const deleteMissing = await fetch(`${baseUrl}/api/project?project=demo&file=missing.tex`, { method: 'DELETE' });
   assert.equal(deleteMissing.status, 404);

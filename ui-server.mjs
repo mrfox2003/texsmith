@@ -1041,9 +1041,12 @@ export function createUiServer({
       }
 
       const file = resolveFile(project.dir, url.searchParams.get('file'), { allowAssets: true });
-      if (file.name === 'main.tex') {
-        sendJson(res, 400, { ok: false, error: 'Cannot delete main.tex' });
-        return;
+      if (file.name.endsWith('.tex')) {
+        const texFiles = listProjectFiles(project.dir).filter((name) => name.endsWith('.tex'));
+        if (texFiles.length <= 1 && texFiles[0] === file.name) {
+          sendJson(res, 400, { ok: false, error: 'Cannot delete the last .tex file in a project' });
+          return;
+        }
       }
       if (!isRegularFile(file.path)) {
         sendJson(res, 404, { ok: false, error: `File not found: ${file.name}` });
