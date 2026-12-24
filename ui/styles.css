@@ -709,11 +709,16 @@ textarea {
   scrollbar-gutter: stable both-edges;
 }
 
-.pdf-page {
-  display: block;
+.pdf-page-slot {
+  position: relative;
   flex: 0 0 auto;
   background: #ffffff;
   box-shadow: 0 0 16px rgba(0, 0, 0, 0.42);
+}
+
+.pdf-page {
+  display: block;
+  background: #ffffff;
 }
 
 .empty-state {

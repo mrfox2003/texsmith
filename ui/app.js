@@ -101,6 +101,7 @@ let uploadTargetProject = '';
 let pdfjsPromise = null;
 let pdfLoadingTask = null;
 let pdfDocument = null;
+let pdfPageObserver = null;
 let currentPage = 1;
 let zoom = 1;
 let fitMode = 'width';
@@ -324,6 +325,8 @@ function showPdf(hasPdf) {
 
   if (!hasPdf) {
     renderToken += 1;
+    pdfPageObserver?.disconnect();
+    pdfPageObserver = null;
     const loadingTask = pdfLoadingTask;
     pdfLoadingTask = null;
     pdfDocument = null;
@@ -362,7 +365,7 @@ async function applyFitMode(mode) {
 }
 
 function scrollToPage(pageNumber, behavior = 'smooth') {
-  const target = pdfPages.querySelector(`canvas[data-page="${pageNumber}"]`);
+  const target = pdfPages.querySelector(`.pdf-page-slot[data-page="${pageNumber}"], canvas[data-page="${pageNumber}"]`);
   if (!target) return;
   pdfPages.scrollTo({
     top: Math.max(0, target.offsetTop - 16),
@@ -372,16 +375,16 @@ function scrollToPage(pageNumber, behavior = 'smooth') {
 
 function updateCurrentPageFromScroll() {
   if (!pdfDocument) return;
-  const canvases = pdfPages.querySelectorAll('canvas[data-page]');
-  if (!canvases.length) return;
+  const slots = pdfPages.querySelectorAll('.pdf-page-slot[data-page]');
+  if (!slots.length) return;
 
   const containerTop = pdfPages.getBoundingClientRect().top;
   let page = 1;
 
-  for (const canvas of canvases) {
-    const rect = canvas.getBoundingClientRect();
+  for (const slot of slots) {
+    const rect = slot.getBoundingClientRect();
     if (rect.top - containerTop <= 80) {
-      page = Number(canvas.dataset.page);
+      page = Number(slot.dataset.page);
     } else {
       break;
     }
@@ -393,44 +396,93 @@ function updateCurrentPageFromScroll() {
   }
 }
 
+async function renderPageSlot(slot, pageNumber, outputScale, token) {
+  if (!pdfDocument || token !== renderToken || slot.dataset.rendered === '1') return;
+  slot.dataset.rendered = '1';
+  const page = await pdfDocument.getPage(pageNumber);
+  if (token !== renderToken) return;
+
+  const viewport = page.getViewport({ scale: zoom });
+  const width = Math.max(1, Math.floor(viewport.width));
+  const height = Math.max(1, Math.floor(viewport.height));
+  slot.style.width = `${width}px`;
+  slot.style.height = `${height}px`;
+
+  const canvas = document.createElement('canvas');
+  canvas.className = 'pdf-page';
+  canvas.dataset.page = String(pageNumber);
+  canvas.width = Math.floor(width * outputScale);
+  canvas.height = Math.floor(height * outputScale);
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+
+  const renderTask = page.render({
+    canvas,
+    viewport,
+    ...(outputScale !== 1 && { transform: [outputScale, 0, 0, outputScale, 0, 0] }),
+  });
+  await renderTask.promise;
+  if (token !== renderToken) return;
+
+  slot.replaceChildren(canvas);
+}
+
 async function renderPdf() {
   if (!pdfDocument) return;
   const token = ++renderToken;
+  pdfPageObserver?.disconnect();
+  pdfPageObserver = null;
+
   const pageToRestore = Math.min(currentPage, pdfDocument.numPages);
   const outputScale = Math.min(window.devicePixelRatio || 1, 2);
-  pdfPages.replaceChildren();
-
-  for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber += 1) {
-    if (token !== renderToken) return;
-    const page = await pdfDocument.getPage(pageNumber);
-    if (token !== renderToken) return;
-
-    const viewport = page.getViewport({ scale: zoom });
-    const width = Math.max(1, Math.floor(viewport.width));
-    const height = Math.max(1, Math.floor(viewport.height));
-    const canvas = document.createElement('canvas');
-    canvas.className = 'pdf-page';
-    canvas.dataset.page = String(pageNumber);
-    canvas.width = Math.floor(width * outputScale);
-    canvas.height = Math.floor(height * outputScale);
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
-
-    const renderTask = page.render({
-      canvas,
-      viewport,
-      ...(outputScale !== 1 && { transform: [outputScale, 0, 0, outputScale, 0, 0] }),
-    });
-    await renderTask.promise;
-
-    if (token !== renderToken) return;
-    pdfPages.appendChild(canvas);
-  }
-
+  const firstPage = await pdfDocument.getPage(1);
   if (token !== renderToken) return;
+  const defaultViewport = firstPage.getViewport({ scale: zoom });
+  const defaultWidth = Math.max(1, Math.floor(defaultViewport.width));
+  const defaultHeight = Math.max(1, Math.floor(defaultViewport.height));
+
+  const slots = [];
+  for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber += 1) {
+    const slot = document.createElement('div');
+    slot.className = 'pdf-page-slot';
+    slot.dataset.page = String(pageNumber);
+    slot.style.width = `${defaultWidth}px`;
+    slot.style.height = `${defaultHeight}px`;
+    slots.push(slot);
+  }
+  pdfPages.replaceChildren(...slots);
+
   currentPage = pageToRestore;
   updatePdfControls();
   scrollToPage(currentPage, 'auto');
+
+  if (typeof IntersectionObserver !== 'function') {
+    for (let i = 0; i < slots.length; i += 1) {
+      if (token !== renderToken) return;
+      await renderPageSlot(slots[i], i + 1, outputScale, token);
+    }
+    return;
+  }
+
+  pdfPageObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const slot = entry.target;
+        const pageNumber = Number(slot.dataset.page);
+        renderPageSlot(slot, pageNumber, outputScale, token).catch((error) => {
+          if (token === renderToken) {
+            setOutput(`Could not render page ${pageNumber}: ${error.message}`);
+          }
+        });
+      }
+    },
+    { root: pdfPages, rootMargin: '400px 0px' },
+  );
+
+  for (const slot of slots) {
+    pdfPageObserver.observe(slot);
+  }
 }
 
 async function loadPdf({ fitWidth = false } = {}) {
