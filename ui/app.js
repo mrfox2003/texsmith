@@ -1898,16 +1898,30 @@ window.addEventListener('beforeunload', (event) => {
   event.returnValue = '';
 });
 
+function dismissSplashScreen(startedAt) {
+  const splash = document.querySelector('#splash-screen');
+  if (!splash) return;
+  const elapsed = Date.now() - startedAt;
+  const wait = Math.max(0, 1200 - elapsed);
+  setTimeout(() => {
+    splash.classList.add('is-hidden');
+    setTimeout(() => splash.remove(), 550);
+  }, wait);
+}
+
 async function init() {
+  const startedAt = Date.now();
   try {
     await initEditor();
     await loadProjects();
   } catch (error) {
     setStatus('Load failed', 'error');
     setOutput(error.message);
+    dismissSplashScreen(startedAt);
     return;
   }
   await loadProject(preferredProjectName());
+  dismissSplashScreen(startedAt);
 }
 
 const LAYOUT_STORAGE_KEY = 'texsmith.layout.v1';
