@@ -1550,7 +1550,29 @@ function initResizers() {
   apply();
 }
 
+function initPdfResizeObserver() {
+  if (typeof ResizeObserver !== 'function') return;
+  let timer = null;
+  let lastWidth = pdfPages.clientWidth;
+  let lastHeight = pdfPages.clientHeight;
+  const observer = new ResizeObserver(() => {
+    if (!pdfDocument || !fitMode) return;
+    const w = pdfPages.clientWidth;
+    const h = pdfPages.clientHeight;
+    if (Math.abs(w - lastWidth) < 2 && Math.abs(h - lastHeight) < 2) return;
+    lastWidth = w;
+    lastHeight = h;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      if (pdfDocument && fitMode) applyFitMode(fitMode);
+    }, 120);
+  });
+  observer.observe(pdfPages);
+}
+
 updatePdfControls();
 renderDiagnostics([]);
 initResizers();
+initPdfResizeObserver();
 init();
