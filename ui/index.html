@@ -118,6 +118,7 @@
               <div id="menu-help" class="menubar-popover" role="menu" hidden>
                 <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="help-shortcuts">Keyboard shortcuts</button>
                 <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="help-engines">Compiler &amp; engines</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="help-deps">Dependencies…</button>
                 <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="help-faq">Troubleshooting &amp; FAQ</button>
                 <div class="toolbar-menu-divider"></div>
                 <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="help-report">Report a bug / Contribute…</button>
@@ -581,6 +582,27 @@
             <button id="tex-setup-recheck" class="button button-secondary" type="button">Re-check</button>
             <button id="tex-setup-install" class="button button-primary" type="button" hidden>Install automatically</button>
           </div>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="deps-dialog" class="dialog deps-dialog" aria-labelledby="deps-title">
+      <div class="dialog-card">
+        <h2 id="deps-title">Dependencies</h2>
+        <p class="tex-setup-copy" id="deps-copy">
+          Check installed LaTeX tools and manage Windows packages.
+        </p>
+        <div id="deps-list" class="deps-list"></div>
+        <div id="deps-cmd-wrap" class="tex-setup-cmd-wrap" hidden>
+          <code id="deps-command" class="help-code tex-setup-code"></code>
+          <button id="deps-copy-cmd" class="tex-setup-copy-btn" type="button">Copy</button>
+        </div>
+        <p id="deps-message" class="tex-setup-message" hidden></p>
+        <div id="deps-progress" class="tex-setup-progress" hidden aria-hidden="true"><span></span></div>
+        <pre id="deps-output" class="history-diff tex-setup-output" hidden></pre>
+        <div class="tex-setup-actions">
+          <button id="deps-refresh" class="button button-secondary" type="button">Refresh</button>
+          <button id="deps-close" class="button button-primary" type="button">Close</button>
         </div>
       </div>
     </dialog>

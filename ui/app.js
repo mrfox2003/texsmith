@@ -3191,6 +3191,210 @@ function initThemeToggle() {
   apply();
 }
 
+let depsDialogWired = false;
+let lastDepsInfo = null;
+
+function renderDependenciesList(info) {
+  const listEl = document.querySelector('#deps-list');
+  const cmdWrap = document.querySelector('#deps-cmd-wrap');
+  const cmdEl = document.querySelector('#deps-command');
+  const copyEl = document.querySelector('#deps-copy');
+  if (!listEl || !info) return;
+
+  const badge = (ok) => `<span class="tex-tool-state ${ok ? 'is-ok' : 'is-missing'}">${ok ? 'Installed' : 'Missing'}</span>`;
+  const parts = [];
+
+  if (Array.isArray(info.managed) && info.managed.length > 0) {
+    parts.push('<div class="dep-section-label">Managed packages (Windows)</div>');
+    for (const dep of info.managed) {
+      const buttons = dep.installed
+        ? `<button class="dep-btn" type="button" data-dep-id="${dep.id}" data-dep-action="reinstall"${info.busy ? ' disabled' : ''}>Reinstall</button>
+           <button class="dep-btn dep-btn-danger" type="button" data-dep-id="${dep.id}" data-dep-action="uninstall"${info.busy ? ' disabled' : ''}>Uninstall</button>`
+        : `<button class="dep-btn" type="button" data-dep-id="${dep.id}" data-dep-action="install"${info.busy ? ' disabled' : ''}>Install</button>`;
+      parts.push(`
+        <div class="dep-row">
+          <div class="dep-info">
+            <div class="dep-title"><span>${dep.name}</span>${badge(dep.installed)}</div>
+            <div class="dep-desc">${dep.description || ''}</div>
+          </div>
+          <div class="dep-actions">${buttons}</div>
+        </div>
+      `);
+    }
+  }
+
+  if (Array.isArray(info.tools) && info.tools.length > 0) {
+    parts.push('<div class="dep-section-label">Compiler &amp; tools</div>');
+    for (const tool of info.tools) {
+      parts.push(`
+        <div class="dep-row">
+          <div class="dep-info">
+            <div class="dep-title"><span>${tool.name}</span>${badge(tool.installed)}</div>
+            <div class="dep-desc">${tool.description || ''}</div>
+          </div>
+        </div>
+      `);
+    }
+  }
+
+  listEl.innerHTML = parts.join('');
+  if (copyEl) {
+    copyEl.textContent = info.canAutoInstall
+      ? 'Check installed LaTeX tools and install, reinstall, or uninstall Windows packages.'
+      : 'Check installed LaTeX tools on this machine. Run the command below to install missing packages.';
+  }
+  if (cmdWrap && cmdEl) {
+    const showCmd = !info.canAutoInstall && Boolean(info.installCommand);
+    cmdWrap.hidden = !showCmd;
+    cmdEl.textContent = showCmd ? info.installCommand : '';
+  }
+}
+
+function wireDependenciesDialog() {
+  if (depsDialogWired) return;
+  const dialog = document.querySelector('#deps-dialog');
+  if (!dialog) return;
+  depsDialogWired = true;
+
+  const closeBtn = document.querySelector('#deps-close');
+  const refreshBtn = document.querySelector('#deps-refresh');
+  const copyBtn = document.querySelector('#deps-copy-cmd');
+  const listEl = document.querySelector('#deps-list');
+  const msgEl = document.querySelector('#deps-message');
+  const progressEl = document.querySelector('#deps-progress');
+  const outputEl = document.querySelector('#deps-output');
+
+  const setMsg = (text, kind = '') => {
+    if (!msgEl) return;
+    msgEl.hidden = !text;
+    msgEl.textContent = text || '';
+    msgEl.classList.toggle('is-success', kind === 'success');
+  };
+  const setOutputText = (text) => {
+    if (!outputEl) return;
+    outputEl.hidden = !text;
+    outputEl.textContent = text || '';
+    if (text) outputEl.scrollTop = outputEl.scrollHeight;
+  };
+  const setBusyUi = (busy) => {
+    if (progressEl) progressEl.hidden = !busy;
+    if (refreshBtn) refreshBtn.disabled = busy;
+    for (const btn of dialog.querySelectorAll('.dep-btn')) btn.disabled = busy;
+  };
+
+  const refreshDeps = async () => {
+    const data = await request('/api/dependencies');
+    lastDepsInfo = data;
+    renderDependenciesList(data);
+    return data;
+  };
+
+  const pollActionStatus = async () => {
+    while (true) {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      let status;
+      try {
+        const res = await fetch('/api/install-tex/status', { cache: 'no-store' });
+        status = await res.json();
+      } catch {
+        setMsg('Lost connection while checking progress.');
+        break;
+      }
+      if (status.step) setMsg(status.step);
+      if (status.output) setOutputText(status.output);
+      if (!status.running) {
+        setBusyUi(false);
+        await refreshDeps().catch(() => {});
+        await initEngineAvailability({ openIfMissing: false });
+        if (status.ok) {
+          setMsg(`${status.step} Close and reopen TeXsmith if PATH changed.`, 'success');
+        } else {
+          setMsg(status.error || 'Operation failed.');
+        }
+        break;
+      }
+    }
+  };
+
+  closeBtn?.addEventListener('click', () => dialog.close());
+  refreshBtn?.addEventListener('click', async () => {
+    setMsg('Refreshing dependencies...');
+    try {
+      await refreshDeps();
+      setMsg('');
+    } catch (error) {
+      setMsg(error.message);
+    }
+  });
+  copyBtn?.addEventListener('click', async () => {
+    const cmd = lastDepsInfo?.installCommand || '';
+    if (!cmd) return;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      copyBtn.textContent = 'Copied';
+      setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
+    } catch {
+      setMsg('Select and copy the command above.');
+    }
+  });
+
+  listEl?.addEventListener('click', async (event) => {
+    const btn = event.target.closest('[data-dep-action]');
+    if (!btn) return;
+    const id = btn.dataset.depId;
+    const action = btn.dataset.depAction;
+    if (!id || !action) return;
+
+    if (action === 'uninstall' || action === 'reinstall') {
+      const ok = window.confirm(`${action === 'uninstall' ? 'Uninstall' : 'Reinstall'} ${id}?`);
+      if (!ok) return;
+    }
+
+    setBusyUi(true);
+    setOutputText('');
+    setMsg(`Starting ${action} for ${id}...`);
+    try {
+      const res = await fetch('/api/dependencies/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, action }),
+      });
+      const data = await res.json();
+      if (!res.ok && res.status !== 409) {
+        setBusyUi(false);
+        setMsg(data.error || `Could not start ${action}.`);
+        return;
+      }
+      if (data.step) setMsg(data.step);
+      await pollActionStatus();
+    } catch (error) {
+      setBusyUi(false);
+      setMsg(`Could not start ${action}: ${error.message}`);
+    }
+  });
+}
+
+async function openDependenciesDialog() {
+  wireDependenciesDialog();
+  const dialog = document.querySelector('#deps-dialog');
+  if (!dialog) return;
+  const msgEl = document.querySelector('#deps-message');
+  if (msgEl) {
+    msgEl.hidden = false;
+    msgEl.classList.remove('is-success');
+    msgEl.textContent = 'Checking dependencies...';
+  }
+  if (!dialog.open) dialog.showModal();
+  try {
+    const data = await request('/api/dependencies');
+    lastDepsInfo = data;
+    renderDependenciesList(data);
+    if (msgEl) msgEl.hidden = true;
+  } catch (error) {
+    if (msgEl) msgEl.textContent = error.message;
+  }
+}
+
 function initAppMenubar() {
   const menubar = document.querySelector('#app-menubar');
   const helpDialog = document.querySelector('#help-dialog');
@@ -3321,6 +3525,7 @@ function initAppMenubar() {
         <kbd>Double-click PDF</kbd><span>Inverse SyncTeX jump to source line</span>
       </div>
     `),
+    'help-deps': () => openDependenciesDialog(),
     'help-report': () => openHelp('Report a bug / Contribute', `
       <div class="faq-list">
         <div class="faq-item">

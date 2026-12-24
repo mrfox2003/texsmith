@@ -876,6 +876,23 @@ test('reports installed compiler engines via GET /api/engines', async (t) => {
   assert.equal(typeof data.canAutoInstall, 'boolean');
   assert.equal(typeof data.installCommand, 'string');
 
+  const depsRes = await fetch(`${baseUrl}/api/dependencies`);
+  assert.equal(depsRes.status, 200);
+  const depsData = await depsRes.json();
+  assert.equal(depsData.ok, true);
+  assert.equal(Array.isArray(depsData.tools), true);
+  assert.equal(Array.isArray(depsData.managed), true);
+  assert.equal(depsData.tools.some((item) => item.id === 'pdflatex'), true);
+
+  if (process.platform !== 'win32') {
+    const depActionRes = await fetch(`${baseUrl}/api/dependencies/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'miktex', action: 'uninstall' }),
+    });
+    assert.equal(depActionRes.status, 501);
+  }
+
   const versionRes = await fetch(`${baseUrl}/api/version`);
   assert.equal(versionRes.status, 200);
   const versionData = await versionRes.json();

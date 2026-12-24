@@ -961,6 +961,104 @@ function detectEngines(env) {
   };
 }
 
+const MANAGED_WINDOWS_DEPS = new Map([
+  ['miktex', { id: 'miktex', name: 'MiKTeX', wingetId: 'MiKTeX.MiKTeX', description: 'Windows LaTeX distribution (includes pdflatex, xelatex, lualatex, bibtex).' }],
+  ['strawberry-perl', { id: 'strawberry-perl', name: 'Strawberry Perl (legacy)', wingetId: 'StrawberryPerl.StrawberryPerl', description: 'No longer required by TeXsmith. Safe to uninstall.' }],
+]);
+
+function checkToolAvailable(tool, env, args = ['--version']) {
+  const probe = spawnSync(tool, args, {
+    env,
+    stdio: 'ignore',
+    timeout: 3000,
+    windowsHide: true,
+  });
+  return !probe.error && probe.status === 0;
+}
+
+function detectWindowsPackageInstalled(id, env) {
+  if (process.platform !== 'win32') return false;
+  if (id === 'miktex') {
+    const paths = [];
+    if (env.LOCALAPPDATA) paths.push(path.join(env.LOCALAPPDATA, 'Programs', 'MiKTeX', 'miktex', 'bin', 'x64', 'miktex.exe'));
+    if (env.ProgramFiles) paths.push(path.join(env.ProgramFiles, 'MiKTeX', 'miktex', 'bin', 'x64', 'miktex.exe'));
+    return paths.some((p) => existsSync(p)) || checkToolAvailable('pdflatex', env);
+  }
+  if (id === 'strawberry-perl') {
+    return existsSync('C:\\Strawberry\\perl\\bin\\perl.exe') || checkToolAvailable('perl', env, ['-v']);
+  }
+  return false;
+}
+
+function detectDependencies(env) {
+  const tools = [
+    { id: 'pdflatex', name: 'pdfLaTeX', description: 'Standard LaTeX compiler engine', installed: checkEngineAvailable('pdflatex', env), canManage: false },
+    { id: 'xelatex', name: 'XeLaTeX', description: 'Unicode & system-font engine (UI default)', installed: checkEngineAvailable('xelatex', env), canManage: false },
+    { id: 'lualatex', name: 'LuaLaTeX', description: 'Modern Lua-powered LaTeX engine', installed: checkEngineAvailable('lualatex', env), canManage: false },
+    { id: 'bibtex', name: 'BibTeX', description: 'Classic bibliography processor', installed: checkToolAvailable('bibtex', env, ['--version']), canManage: false },
+    { id: 'biber', name: 'Biber', description: 'Modern biblatex bibliography processor', installed: checkToolAvailable('biber', env, ['--version']), canManage: false },
+    { id: 'synctex', name: 'SyncTeX', description: 'Editor ↔ PDF jump support', installed: checkToolAvailable('synctex', env, ['--version']) || checkToolAvailable('synctex', env, ['help']), canManage: false },
+  ];
+
+  const managed = [];
+  if (process.platform === 'win32') {
+    for (const dep of MANAGED_WINDOWS_DEPS.values()) {
+      managed.push({
+        id: dep.id,
+        name: dep.name,
+        description: dep.description,
+        wingetId: dep.wingetId,
+        installed: detectWindowsPackageInstalled(dep.id, env),
+        canManage: true,
+      });
+    }
+  }
+  return { tools, managed };
+}
+
+async function runWindowsDependencyAction(dep, action, env, { onProgress = () => {} } = {}) {
+  const outputs = [];
+  const runWinget = async (stepLabel, args) => {
+    const header = `> winget ${args.join(' ')}\n`;
+    onProgress({ step: stepLabel, output: [...outputs, header].join('\n\n') });
+    const res = await runCommandAsync('winget', args, {
+      env,
+      onOutput: (chunk) => {
+        onProgress({ step: stepLabel, output: [...outputs, `${header}${chunk}`].join('\n\n') });
+      },
+    });
+    outputs.push(`${header}${res.output || '(no output)'}`);
+    return res;
+  };
+
+  if (action === 'uninstall' || action === 'reinstall') {
+    const label = action === 'reinstall' ? `Uninstalling ${dep.name} (1/2)...` : `Uninstalling ${dep.name}...`;
+    const res = await runWinget(label, ['uninstall', '--id', dep.wingetId, '-e', '--accept-source-agreements']);
+    if (action === 'uninstall') {
+      return { ok: res.status === 0, output: outputs.join('\n\n') };
+    }
+    if (res.status !== 0) {
+      outputs.push('> Note: Uninstall reported a non-zero exit; continuing with install.');
+    }
+  }
+
+  if (action === 'install' || action === 'reinstall') {
+    if (dep.id === 'miktex') {
+      const res = await runWindowsTexInstall(env, {
+        onProgress: ({ step, output }) => {
+          onProgress({ step, output: [...outputs, output].filter(Boolean).join('\n\n') });
+        },
+      });
+      return { ok: res.ok, output: [...outputs, res.output].filter(Boolean).join('\n\n') };
+    }
+    const label = action === 'reinstall' ? `Installing ${dep.name} (2/2)...` : `Installing ${dep.name}...`;
+    const res = await runWinget(label, ['install', '--id', dep.wingetId, '-e', '--accept-package-agreements', '--accept-source-agreements']);
+    return { ok: res.status === 0, output: outputs.join('\n\n') };
+  }
+
+  return { ok: false, output: `Unsupported action: ${action}` };
+}
+
 function parseTimeoutMs(value) {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_COMPILE_TIMEOUT_MS;
@@ -1220,6 +1318,80 @@ export function createUiServer({
         engines: detectEngines(env),
         ...texInstallInfo(process.platform),
       });
+      return;
+    }
+
+    if (pathname === '/api/dependencies' && method === 'GET') {
+      sendJson(res, 200, {
+        ok: true,
+        ...texInstallInfo(process.platform),
+        ...detectDependencies(env),
+        busy: installingTex,
+      });
+      return;
+    }
+
+    if (pathname === '/api/dependencies/action' && method === 'POST') {
+      const info = texInstallInfo(process.platform);
+      if (!info.canAutoInstall) {
+        sendJson(res, 501, {
+          ok: false,
+          error: 'Managing packages from the UI is only supported on Windows.',
+          installCommand: info.installCommand,
+        });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const dep = MANAGED_WINDOWS_DEPS.get(String(body.id || ''));
+      const action = String(body.action || '');
+      if (!dep || !new Set(['install', 'reinstall', 'uninstall']).has(action)) {
+        sendJson(res, 400, { ok: false, error: 'Invalid dependency id or action.' });
+        return;
+      }
+      if (installingTex) {
+        sendJson(res, 409, { ok: false, error: 'Another dependency operation is already running.' });
+        return;
+      }
+      installingTex = true;
+      texInstallState = {
+        running: true,
+        ok: null,
+        step: `Starting ${action} for ${dep.name}...`,
+        output: '',
+        error: null,
+        needsRestart: false,
+      };
+      sendJson(res, 202, { ok: true, started: true, ...texInstallState });
+
+      runWindowsDependencyAction(dep, action, env, {
+        onProgress: ({ step, output }) => {
+          texInstallState.step = step;
+          texInstallState.output = output;
+        },
+      })
+        .then((result) => {
+          texInstallState = {
+            running: false,
+            ok: result.ok,
+            step: result.ok ? `${dep.name} ${action} finished.` : `${dep.name} ${action} failed.`,
+            output: result.output,
+            error: result.ok ? null : `${dep.name} ${action} failed. Check the log below.`,
+            needsRestart: result.ok,
+          };
+        })
+        .catch((error) => {
+          texInstallState = {
+            running: false,
+            ok: false,
+            step: `${dep.name} ${action} failed.`,
+            output: texInstallState.output,
+            error: error.message || 'Dependency action failed unexpectedly.',
+            needsRestart: false,
+          };
+        })
+        .finally(() => {
+          installingTex = false;
+        });
       return;
     }
 
