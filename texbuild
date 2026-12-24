@@ -17,6 +17,7 @@ Usage:
   texbuild [project-dir] [options]
 
 Options:
+  --entry <file>   Root .tex file to compile (default: main.tex)
   --engine <name>  Compiler engine: pdflatex (default), xelatex, or lualatex
   --open           Open the compiled PDF after a successful build
   --clean          Remove the build directory and exit
@@ -29,7 +30,7 @@ Defaults:
   output        <project-dir>/build/main.pdf`;
 
 function parseArgs(argv) {
-  const options = { projectDir: '.', engine: 'pdflatex', open: false, clean: false, json: false, help: false };
+  const options = { projectDir: '.', entry: MAIN_FILE, engine: 'pdflatex', open: false, clean: false, json: false, help: false };
   let projectSet = false;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -40,6 +41,19 @@ function parseArgs(argv) {
       options.clean = true;
     } else if (arg === '--json') {
       options.json = true;
+    } else if (arg === '--entry') {
+      const value = argv[i + 1];
+      if (!value || !value.endsWith('.tex') || value.includes('\0') || value.includes('..') || path.isAbsolute(value)) {
+        throw new Error(`Invalid entry file: ${value ?? '(missing)'}`);
+      }
+      options.entry = value;
+      i += 1;
+    } else if (arg.startsWith('--entry=')) {
+      const value = arg.slice('--entry='.length);
+      if (!value || !value.endsWith('.tex') || value.includes('\0') || value.includes('..') || path.isAbsolute(value)) {
+        throw new Error(`Invalid entry file: ${value}`);
+      }
+      options.entry = value;
     } else if (arg === '--engine') {
       const value = argv[i + 1];
       if (!value || !VALID_ENGINES.has(value)) {
@@ -76,18 +90,20 @@ function resolveProjectDir(projectDir) {
   return root;
 }
 
-function projectPaths(root) {
+function projectPaths(root, entry = MAIN_FILE) {
   const buildDir = path.join(root, BUILD_DIR);
+  const jobName = path.basename(entry, '.tex');
   return {
     root,
-    mainFile: path.join(root, MAIN_FILE),
+    entry,
+    mainFile: path.join(root, entry),
     buildDir,
-    pdfPath: path.join(buildDir, 'main.pdf'),
-    logPath: path.join(buildDir, 'main.log'),
+    pdfPath: path.join(buildDir, `${jobName}.pdf`),
+    logPath: path.join(buildDir, `${jobName}.log`),
   };
 }
 
-function latexmkArgs(engine = 'pdflatex') {
+function latexmkArgs(engine = 'pdflatex', entry = MAIN_FILE) {
   const engineFlag = engine === 'xelatex'
     ? '-xelatex'
     : engine === 'lualatex'
@@ -106,7 +122,7 @@ function latexmkArgs(engine = 'pdflatex') {
     '-interaction=nonstopmode',
     '-file-line-error',
     '-outdir=build',
-    MAIN_FILE,
+    entry,
   ];
 }
 
@@ -167,7 +183,7 @@ function runLatexmk(project, { json = false, engine = 'pdflatex' } = {}) {
     return 2;
   }
 
-  const result = spawnSync('latexmk', latexmkArgs(engine), {
+  const result = spawnSync('latexmk', latexmkArgs(engine, project.entry), {
     cwd: project.root,
     stdio: json ? 'pipe' : 'inherit',
     encoding: json ? 'utf8' : undefined,
@@ -276,7 +292,7 @@ function main(argv) {
     return 2;
   }
 
-  const project = projectPaths(root);
+  const project = projectPaths(root, options.entry);
 
   if (options.clean) {
     try {
@@ -291,7 +307,7 @@ function main(argv) {
 
   const mainStat = existsSync(project.mainFile) ? statSync(project.mainFile) : null;
   if (!mainStat?.isFile()) {
-    console.error(`texbuild: ${MAIN_FILE} not found in ${displayPath(root)}`);
+    console.error(`texbuild: ${project.entry} not found in ${displayPath(root)}`);
     return 2;
   }
 

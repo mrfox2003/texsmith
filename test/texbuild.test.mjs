@@ -188,3 +188,28 @@ test('supports xelatex and lualatex engines with -no-shell-escape', (t) => {
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /Invalid engine/);
 });
+
+test('supports custom --entry file without requiring main.tex', (t) => {
+  const { projectDir, argsFile, env } = createProject(t);
+  rmSync(path.join(projectDir, 'main.tex'));
+  writeFileSync(path.join(projectDir, 'resume.tex'), '\\documentclass{article}\\begin{document}CV\\end{document}\n');
+
+  const binDir = path.dirname(argsFile) + '/bin';
+  writeFileSync(
+    path.join(binDir, 'latexmk'),
+    `#!/bin/sh
+printf '%s\\n' "$@" > "$FAKE_LATEXMK_ARGS"
+mkdir -p build
+printf '%%PDF-1.4 fake\\n' > build/resume.pdf
+exit 0
+`,
+  );
+  chmodSync(path.join(binDir, 'latexmk'), 0o755);
+
+  const result = runCli([projectDir, '--entry', 'resume.tex'], { env });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(path.join(projectDir, 'build', 'resume.pdf')), true);
+  assert.equal(existsSync(path.join(projectDir, 'main.tex')), false);
+  const args = readFileSync(argsFile, 'utf8').trim().split('\n');
+  assert.equal(args[args.length - 1], 'resume.tex');
+});

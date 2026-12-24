@@ -561,8 +561,36 @@ function parseTimeoutMs(value) {
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_COMPILE_TIMEOUT_MS;
 }
 
-function collectProjectDiagnostics(projectDir, output) {
-  const logPath = path.join(projectDir, 'build', 'main.log');
+function buildJobName(entry = 'main.tex') {
+  return path.basename(entry || 'main.tex', '.tex');
+}
+
+function buildOutputPaths(projectDir, entry = 'main.tex') {
+  const job = buildJobName(entry);
+  const buildDir = path.join(projectDir, 'build');
+  return {
+    job,
+    pdfPath: path.join(buildDir, `${job}.pdf`),
+    logPath: path.join(buildDir, `${job}.log`),
+    synctexPath: path.join(buildDir, `${job}.synctex.gz`),
+  };
+}
+
+function resolveProjectEntry(projectDir, requestedEntry, fallbackFile = null) {
+  if (requestedEntry) {
+    return resolveFile(projectDir, requestedEntry).name;
+  }
+  const mainPath = path.join(projectDir, 'main.tex');
+  if (isRegularFile(mainPath)) return 'main.tex';
+  if (fallbackFile && fallbackFile.endsWith('.tex') && isRegularFile(path.join(projectDir, fallbackFile))) {
+    return fallbackFile;
+  }
+  const firstTex = listProjectFiles(projectDir).find((file) => file.endsWith('.tex'));
+  return firstTex || 'main.tex';
+}
+
+function collectProjectDiagnostics(projectDir, output, entry = 'main.tex') {
+  const { logPath } = buildOutputPaths(projectDir, entry);
   let logText = '';
   if (existsSync(logPath)) {
     try {
@@ -785,7 +813,9 @@ export function createUiServer({
         }
         throw error;
       }
-      ensureProject(dir);
+      if (!body.empty) {
+        ensureProject(dir);
+      }
       sendJson(res, 201, {
         ok: true,
         project: {
@@ -806,13 +836,15 @@ export function createUiServer({
         sendJson(res, 404, { ok: false, error: `File not found: ${file.name}` });
         return;
       }
+      const entry = resolveProjectEntry(project.dir, url.searchParams.get('entry'), file.name);
       sendJson(res, 200, {
         name: project.name,
         label: projectLabel(project.dir),
         file: file.name,
+        entry,
         source: readFileSync(file.path, 'utf8'),
         mtimeMs: getMtimeMs(file.path),
-        hasPdf: existsSync(path.join(project.dir, 'build', 'main.pdf')),
+        hasPdf: existsSync(buildOutputPaths(project.dir, entry).pdfPath),
       });
       return;
     }
@@ -1038,25 +1070,32 @@ export function createUiServer({
           validateSource(body.source);
           saveSource(project.dir, body.source, file.name);
         }
-        ensureProject(project.dir);
+        const entry = resolveProjectEntry(project.dir, body.entry, file.name);
+        if (!isRegularFile(path.join(project.dir, entry))) {
+          ensureProject(project.dir);
+        }
 
         const engine = parseEngine(body.engine);
+        const args = [];
+        if (entry !== 'main.tex') args.push('--entry', entry);
+        if (engine !== 'pdflatex') args.push('--engine', engine);
         const result = await runTexbuild({
           projectDir: project.dir,
           texbuildPath: resolvedTexbuildPath,
           env,
-          args: engine === 'pdflatex' ? [] : ['--engine', engine],
+          args,
           timeoutMs: compileTimeoutMs,
         });
         const diagnostics = result.timedOut
           ? [{ severity: 'error', file: null, line: null, message: `Compile timed out after ${compileTimeoutMs}ms.`, excerpt: '' }]
-          : collectProjectDiagnostics(project.dir, result.output);
+          : collectProjectDiagnostics(project.dir, result.output, entry);
         sendJson(res, 200, {
           ...result,
           diagnostics,
           name: project.name,
           file: file.name,
-          hasPdf: existsSync(path.join(project.dir, 'build', 'main.pdf')),
+          entry,
+          hasPdf: existsSync(buildOutputPaths(project.dir, entry).pdfPath),
         });
       } finally {
         compiling = false;
@@ -1203,8 +1242,8 @@ export function createUiServer({
         sendJson(res, 400, { ok: false, error: 'Invalid line number' });
         return;
       }
-      const pdfPath = path.join(project.dir, 'build', 'main.pdf');
-      const synctexPath = path.join(project.dir, 'build', 'main.synctex.gz');
+      const entry = resolveProjectEntry(project.dir, url.searchParams.get('entry'), file.name);
+      const { pdfPath, synctexPath } = buildOutputPaths(project.dir, entry);
       if (!existsSync(pdfPath) || !existsSync(synctexPath)) {
         sendJson(res, 404, { ok: false, error: 'No SyncTeX data yet. Recompile first.' });
         return;
@@ -1244,8 +1283,8 @@ export function createUiServer({
         sendJson(res, 400, { ok: false, error: 'Invalid SyncTeX coordinates' });
         return;
       }
-      const pdfPath = path.join(project.dir, 'build', 'main.pdf');
-      const synctexPath = path.join(project.dir, 'build', 'main.synctex.gz');
+      const entry = resolveProjectEntry(project.dir, url.searchParams.get('entry'));
+      const { pdfPath, synctexPath } = buildOutputPaths(project.dir, entry);
       if (!existsSync(pdfPath) || !existsSync(synctexPath)) {
         sendJson(res, 404, { ok: false, error: 'No SyncTeX data yet. Recompile first.' });
         return;
@@ -1273,7 +1312,8 @@ export function createUiServer({
 
     if (pathname === '/api/pdf' && method === 'GET') {
       const project = resolveProject(url.searchParams.get('project'));
-      const pdfPath = path.join(project.dir, 'build', 'main.pdf');
+      const entry = resolveProjectEntry(project.dir, url.searchParams.get('entry'));
+      const { pdfPath } = buildOutputPaths(project.dir, entry);
       if (!existsSync(pdfPath)) {
         sendJson(res, 404, { ok: false, error: 'No PDF yet. Compile first.' });
         return;

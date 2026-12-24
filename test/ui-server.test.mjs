@@ -855,3 +855,16 @@ test('reports installed compiler engines via GET /api/engines', async (t) => {
   assert.equal(data.ok, true);
   assert.deepEqual(data.engines, { pdflatex: true, xelatex: false, lualatex: false });
 });
+
+test('creates empty project without fake main.tex when empty=true', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const create = await fetch(`${baseUrl}/api/projects`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'imported', empty: true }),
+  });
+  assert.equal(create.status, 201);
+  assert.equal(existsSync(path.join(projectsDir, 'imported', 'main.tex')), false);
+});
