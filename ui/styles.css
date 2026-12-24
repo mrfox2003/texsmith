@@ -1750,6 +1750,189 @@ textarea {
   flex-wrap: wrap;
 }
 
+/* First-run LaTeX setup dialog */
+.tex-setup-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.tex-setup-dialog .dialog-card {
+  padding: 22px 22px 18px;
+}
+
+.tex-setup-copy {
+  margin: 0 0 14px !important;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.tex-setup-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.tex-tool-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt, rgba(148, 163, 184, 0.08));
+  font-size: 12.5px;
+}
+
+.tex-tool-name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tex-tool-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.tex-tool-state::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.tex-tool-state.is-ok {
+  color: #16a34a;
+  background: rgba(22, 163, 74, 0.14);
+}
+
+.tex-tool-state.is-ok::before {
+  background: #22c55e;
+}
+
+.tex-tool-state.is-missing {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.tex-tool-state.is-missing::before {
+  background: #ef4444;
+}
+
+:root[data-theme="dark"] .tex-tool-state.is-ok {
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.16);
+}
+
+:root[data-theme="dark"] .tex-tool-state.is-missing {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.16);
+}
+
+.tex-setup-includes {
+  margin: 0 0 12px !important;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.48;
+}
+
+.tex-setup-cmd-wrap {
+  position: relative;
+  margin-bottom: 14px;
+}
+
+.tex-setup-code {
+  display: block;
+  margin: 0 !important;
+  padding: 11px 64px 11px 12px !important;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.tex-setup-copy-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tex-setup-copy-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tex-setup-message {
+  margin: 0 0 8px !important;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.tex-setup-progress {
+  position: relative;
+  height: 4px;
+  margin: 0 0 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.tex-setup-progress span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  border-radius: 999px;
+  background: var(--accent, #22c55e);
+  animation: tex-setup-slide 1.25s ease-in-out infinite;
+}
+
+@keyframes tex-setup-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(300%); }
+}
+
+.tex-setup-output {
+  max-height: 160px;
+  margin: 0 0 12px;
+}
+
+.tex-setup-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.tex-setup-actions-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tex-setup-actions .button {
+  white-space: nowrap;
+}
+
 .output-panel {
   display: flex;
   flex-direction: column;

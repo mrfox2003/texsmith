@@ -540,22 +540,31 @@
       </div>
     </dialog>
 
-    <dialog id="tex-setup-dialog" class="dialog" aria-labelledby="tex-setup-title">
+    <dialog id="tex-setup-dialog" class="dialog tex-setup-dialog" aria-labelledby="tex-setup-title">
       <div class="dialog-card">
-        <h2 id="tex-setup-title">Set up LaTeX compiler</h2>
-        <p class="dialog-copy" id="tex-setup-copy">
-          TeXsmith needs <code>latexmk</code> and a LaTeX engine (<code>pdflatex</code>) on your computer to compile PDFs.
-        </p>
-        <div id="tex-setup-status" class="shortcut-grid" style="margin: 10px 0 12px"></div>
-        <p id="tex-setup-includes" class="muted" style="margin: 0 0 10px"></p>
-        <code id="tex-setup-command" class="help-code"></code>
-        <p id="tex-setup-message" class="muted" style="margin-top: 10px" hidden></p>
-        <pre id="tex-setup-output" class="history-diff" style="max-height: 180px; margin-top: 8px" hidden></pre>
-        <div class="dialog-actions">
+        <div class="tex-setup-header">
+          <div>
+            <h2 id="tex-setup-title">Set up LaTeX compiler</h2>
+            <p class="tex-setup-copy" id="tex-setup-copy">
+              TeXsmith needs <code>latexmk</code> and a LaTeX engine (<code>pdflatex</code>) on your computer to compile PDFs.
+            </p>
+          </div>
+        </div>
+        <div id="tex-setup-status" class="tex-setup-grid"></div>
+        <p id="tex-setup-includes" class="tex-setup-includes"></p>
+        <div class="tex-setup-cmd-wrap">
+          <code id="tex-setup-command" class="help-code tex-setup-code"></code>
+          <button id="tex-setup-copy-cmd" class="tex-setup-copy-btn" type="button" title="Copy command" aria-label="Copy command">Copy</button>
+        </div>
+        <p id="tex-setup-message" class="tex-setup-message" hidden></p>
+        <div id="tex-setup-progress" class="tex-setup-progress" hidden aria-hidden="true"><span></span></div>
+        <pre id="tex-setup-output" class="history-diff tex-setup-output" hidden></pre>
+        <div class="tex-setup-actions">
           <button id="tex-setup-close" class="button button-secondary" type="button">Later</button>
-          <button id="tex-setup-copy-cmd" class="button button-secondary" type="button">Copy command</button>
-          <button id="tex-setup-recheck" class="button button-secondary" type="button">Re-check</button>
-          <button id="tex-setup-install" class="button button-primary" type="button" hidden>Install automatically</button>
+          <div class="tex-setup-actions-right">
+            <button id="tex-setup-recheck" class="button button-secondary" type="button">Re-check</button>
+            <button id="tex-setup-install" class="button button-primary" type="button" hidden>Install automatically</button>
+          </div>
         </div>
       </div>
     </dialog>

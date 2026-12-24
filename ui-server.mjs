@@ -834,7 +834,7 @@ function texInstallInfo(platform = process.platform) {
   };
 }
 
-function runCommandAsync(command, args, { env, timeoutMs = 10 * 60_000 } = {}) {
+function runCommandAsync(command, args, { env, timeoutMs = 10 * 60_000, onOutput = null } = {}) {
   return new Promise((resolve) => {
     const child = spawn(command, args, {
       env,
@@ -847,6 +847,9 @@ function runCommandAsync(command, args, { env, timeoutMs = 10 * 60_000 } = {}) {
       output += chunk.toString('utf8');
       if (output.length > 50_000) {
         output = output.slice(-50_000);
+      }
+      if (typeof onOutput === 'function') {
+        onOutput(output);
       }
     };
 
@@ -874,26 +877,42 @@ function runCommandAsync(command, args, { env, timeoutMs = 10 * 60_000 } = {}) {
   });
 }
 
-async function runWindowsTexInstall(env) {
-  const packages = [
-    ['install', '--id', 'MiKTeX.MiKTeX', '-e', '--accept-package-agreements', '--accept-source-agreements'],
-    ['install', '--id', 'StrawberryPerl.StrawberryPerl', '-e', '--accept-package-agreements', '--accept-source-agreements'],
+async function runWindowsTexInstall(env, { onProgress = () => {} } = {}) {
+  const steps = [
+    {
+      label: 'Installing MiKTeX (1/3)... Do not close TeXsmith.',
+      pkg: 'MiKTeX.MiKTeX',
+      args: ['install', '--id', 'MiKTeX.MiKTeX', '-e', '--accept-package-agreements', '--accept-source-agreements'],
+    },
+    {
+      label: 'Installing Strawberry Perl for latexmk (2/3)... Do not close TeXsmith.',
+      pkg: 'StrawberryPerl.StrawberryPerl',
+      args: ['install', '--id', 'StrawberryPerl.StrawberryPerl', '-e', '--accept-package-agreements', '--accept-source-agreements'],
+    },
   ];
   const outputs = [];
-  for (const args of packages) {
-    const label = args[2];
-    const result = await runCommandAsync('winget', args, { env });
-    outputs.push(`> winget ${args.join(' ')}\n${result.output || '(no output)'}`);
+  for (const step of steps) {
+    const header = `> winget ${step.args.join(' ')}\n`;
+    onProgress({ step: step.label, output: [...outputs, header].join('\n\n') });
+    const result = await runCommandAsync('winget', step.args, {
+      env,
+      onOutput: (chunk) => {
+        onProgress({ step: step.label, output: [...outputs, `${header}${chunk}`].join('\n\n') });
+      },
+    });
+    outputs.push(`${header}${result.output || '(no output)'}`);
     if (result.status !== 0) {
       return {
         ok: false,
-        failedPackage: label,
+        failedPackage: step.pkg,
         output: outputs.join('\n\n'),
       };
     }
   }
 
   // Enable silent on-the-fly installation for missing fonts, IEEEtran, algorithmic, etc.
+  const autoStep = 'Enabling automatic package & font installation (3/3)...';
+  onProgress({ step: autoStep, output: [...outputs, `> ${autoStep}`].join('\n\n') });
   const initexmfCandidates = [];
   if (env.LOCALAPPDATA) {
     initexmfCandidates.push(path.join(env.LOCALAPPDATA, 'Programs', 'MiKTeX', 'miktex', 'bin', 'x64', 'initexmf.exe'));
@@ -1074,6 +1093,14 @@ export function createUiServer({
   const defaultProjectName = path.basename(resolvedProjectDir);
   let compiling = false;
   let installingTex = false;
+  let texInstallState = {
+    running: false,
+    ok: null,
+    step: '',
+    output: '',
+    error: null,
+    needsRestart: false,
+  };
 
   function projectLabel(dir) {
     const relative = path.relative(ROOT_DIR, dir);
@@ -1171,6 +1198,16 @@ export function createUiServer({
       return;
     }
 
+    if (pathname === '/api/install-tex/status' && method === 'GET') {
+      const payload = { ...texInstallState };
+      if (!texInstallState.running) {
+        payload.engines = detectEngines(env);
+        payload.latexmk = checkEngineAvailable('latexmk', env);
+      }
+      sendJson(res, 200, payload);
+      return;
+    }
+
     if (pathname === '/api/install-tex' && method === 'POST') {
       const info = texInstallInfo(process.platform);
       if (!info.canAutoInstall) {
@@ -1186,23 +1223,49 @@ export function createUiServer({
         return;
       }
       installingTex = true;
-      try {
-        const result = await runWindowsTexInstall(env);
-        const engines = detectEngines(env);
-        const latexmk = checkEngineAvailable('latexmk', env);
-        sendJson(res, result.ok ? 200 : 500, {
-          ok: result.ok,
-          error: result.ok
-            ? undefined
-            : `Failed while installing ${result.failedPackage}. You can run the command manually in PowerShell.`,
-          output: result.output,
-          engines,
-          latexmk,
-          needsRestart: result.ok && (!latexmk || !engines.pdflatex),
+      texInstallState = {
+        running: true,
+        ok: null,
+        step: 'Starting MiKTeX and Strawberry Perl installer...',
+        output: '',
+        error: null,
+        needsRestart: false,
+      };
+      sendJson(res, 202, { ok: true, started: true, ...texInstallState });
+
+      runWindowsTexInstall(env, {
+        onProgress: ({ step, output }) => {
+          texInstallState.step = step;
+          texInstallState.output = output;
+        },
+      })
+        .then((result) => {
+          const engines = detectEngines(env);
+          const latexmk = checkEngineAvailable('latexmk', env);
+          texInstallState = {
+            running: false,
+            ok: result.ok,
+            step: result.ok ? 'Finished!' : 'Installation failed',
+            output: result.output,
+            error: result.ok
+              ? null
+              : `Failed while installing ${result.failedPackage}. You can run the command manually in PowerShell.`,
+            needsRestart: result.ok && (!latexmk || !engines.pdflatex),
+          };
+        })
+        .catch((error) => {
+          texInstallState = {
+            running: false,
+            ok: false,
+            step: 'Installation failed',
+            output: texInstallState.output,
+            error: error.message || 'Installer failed unexpectedly.',
+            needsRestart: false,
+          };
+        })
+        .finally(() => {
+          installingTex = false;
         });
-      } finally {
-        installingTex = false;
-      }
       return;
     }
 

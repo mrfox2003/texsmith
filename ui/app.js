@@ -2866,13 +2866,18 @@ function renderTexSetupStatus(info) {
   if (!statusEl || !info) return;
 
   const e = info.engines || {};
-  const badge = (ok) => (ok ? '✓ Installed' : '✗ Missing');
-  statusEl.innerHTML = `
-    <strong>latexmk</strong><span>${badge(info.latexmk)}</span>
-    <strong>pdfLaTeX</strong><span>${badge(e.pdflatex)}</span>
-    <strong>XeLaTeX</strong><span>${badge(e.xelatex)}</span>
-    <strong>LuaLaTeX</strong><span>${badge(e.lualatex)}</span>
+  const pill = (name, ok) => `
+    <div class="tex-tool-pill">
+      <span class="tex-tool-name">${name}</span>
+      <span class="tex-tool-state ${ok ? 'is-ok' : 'is-missing'}">${ok ? 'Installed' : 'Missing'}</span>
+    </div>
   `;
+  statusEl.innerHTML = [
+    pill('latexmk', info.latexmk),
+    pill('pdfLaTeX', e.pdflatex),
+    pill('XeLaTeX', e.xelatex),
+    pill('LuaLaTeX', e.lualatex),
+  ].join('');
 
   if (includesEl) {
     includesEl.textContent = info.includesNote || '';
@@ -2901,6 +2906,7 @@ function wireTexSetupDialog() {
   const recheckBtn = document.querySelector('#tex-setup-recheck');
   const installBtn = document.querySelector('#tex-setup-install');
   const messageEl = document.querySelector('#tex-setup-message');
+  const progressEl = document.querySelector('#tex-setup-progress');
   const outputEl = document.querySelector('#tex-setup-output');
 
   const setMessage = (text) => {
@@ -2909,10 +2915,15 @@ function wireTexSetupDialog() {
     messageEl.textContent = text || '';
   };
 
+  const setProgressVisible = (visible) => {
+    if (progressEl) progressEl.hidden = !visible;
+  };
+
   const setInstallOutput = (text) => {
     if (!outputEl) return;
     outputEl.hidden = !text;
     outputEl.textContent = text || '';
+    if (text) outputEl.scrollTop = outputEl.scrollHeight;
   };
 
   closeBtn?.addEventListener('click', () => {
@@ -2929,6 +2940,8 @@ function wireTexSetupDialog() {
     if (!cmd) return;
     try {
       await navigator.clipboard.writeText(cmd);
+      copyBtn.textContent = 'Copied';
+      setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
       setMessage('Command copied to clipboard.');
     } catch {
       setMessage('Select and copy the command above.');
@@ -2945,36 +2958,68 @@ function wireTexSetupDialog() {
     }
   });
 
+  const pollInstallStatus = async () => {
+    while (true) {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      let status;
+      try {
+        const res = await fetch('/api/install-tex/status', { cache: 'no-store' });
+        status = await res.json();
+      } catch {
+        setMessage('Lost connection while checking installer progress.');
+        break;
+      }
+      if (status.step) setMessage(status.step);
+      if (status.output) setInstallOutput(status.output);
+      if (!status.running) {
+        setProgressVisible(false);
+        if (status.engines) {
+          lastEngineInfo = {
+            ...(lastEngineInfo || {}),
+            engines: status.engines,
+            latexmk: Boolean(status.latexmk),
+          };
+          renderTexSetupStatus(lastEngineInfo);
+        }
+        if (status.ok) {
+          setMessage(
+            status.needsRestart
+              ? 'Installation finished! Close and reopen TeXsmith so Windows updates PATH.'
+              : 'Installation finished! You can compile now.',
+          );
+        } else {
+          setMessage(status.error || 'Installation failed. Try running the command manually in PowerShell.');
+        }
+        break;
+      }
+    }
+  };
+
   installBtn?.addEventListener('click', async () => {
     installBtn.disabled = true;
+    installBtn.textContent = 'Installing...';
     if (recheckBtn) recheckBtn.disabled = true;
-    setMessage('Installing MiKTeX and Strawberry Perl via winget... This may take a few minutes and prompt for permission.');
+    setProgressVisible(true);
+    setMessage('Starting MiKTeX and Strawberry Perl installer... Do not close TeXsmith.');
     setInstallOutput('');
     try {
       const response = await fetch('/api/install-tex', { method: 'POST' });
       const data = await response.json();
-      setInstallOutput(data.output || '');
-      if (data.engines) {
-        lastEngineInfo = {
-          ...(lastEngineInfo || {}),
-          engines: data.engines,
-          latexmk: Boolean(data.latexmk),
-        };
-        renderTexSetupStatus(lastEngineInfo);
+      if (!response.ok && response.status !== 409) {
+        setProgressVisible(false);
+        setMessage(data.error || 'Could not start installer.');
+        return;
       }
-      if (data.ok) {
-        setMessage(
-          data.needsRestart
-            ? 'Installation finished! Close and reopen TeXsmith so Windows updates PATH.'
-            : 'Installation finished! You can compile now.',
-        );
-      } else {
-        setMessage(data.error || 'Installation failed. Try running the command manually in PowerShell.');
-      }
+      if (data.step) setMessage(data.step);
+      if (data.output) setInstallOutput(data.output);
+      await pollInstallStatus();
     } catch (error) {
+      setProgressVisible(false);
       setMessage(`Could not start installer: ${error.message}`);
     } finally {
+      setProgressVisible(false);
       installBtn.disabled = false;
+      installBtn.textContent = 'Install automatically';
       if (recheckBtn) recheckBtn.disabled = false;
     }
   });
@@ -2985,7 +3030,15 @@ function openTexSetupDialog(info = lastEngineInfo) {
   const dialog = document.querySelector('#tex-setup-dialog');
   if (!dialog) return;
   if (info) renderTexSetupStatus(info);
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open) {
+    dialog.showModal();
+    const installBtn = document.querySelector('#tex-setup-install');
+    if (installBtn && !installBtn.hidden) {
+      installBtn.focus();
+    } else {
+      document.activeElement?.blur?.();
+    }
+  }
 }
 
 async function initEngineAvailability({ openIfMissing = true } = {}) {
