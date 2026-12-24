@@ -386,6 +386,7 @@ async function initEditor() {
   const { createLatexEditor } = await import('/vendor/codemirror.mjs');
   editorApi = createLatexEditor(editorHost, {
     value: '',
+    theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
     onChange: () => {
       setDirty(true);
       setStatus('Unsaved changes');
@@ -2736,6 +2737,73 @@ async function initEngineAvailability() {
   }
 }
 
+const THEME_STORAGE_KEY = 'texsmith.theme.v1';
+const THEME_ICONS = {
+  light: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2m-7.07-14.93 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-3.66-7.07-1.41 1.41M6.34 17.66l-1.41 1.41" /></svg>',
+  dark: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>',
+  system: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></svg>',
+};
+const THEME_LABELS = { light: 'Light', dark: 'Dark', system: 'System' };
+const THEME_ORDER = ['system', 'light', 'dark'];
+
+function resolveTheme(pref) {
+  if (pref === 'dark' || pref === 'light') return pref;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function initThemeToggle() {
+  const button = document.querySelector('#theme-toggle');
+  const select = document.querySelector('#settings-theme');
+  let pref = 'system';
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved && THEME_ORDER.includes(saved)) pref = saved;
+  } catch {
+    pref = 'system';
+  }
+
+  const apply = () => {
+    const resolved = resolveTheme(pref);
+    document.documentElement.dataset.theme = resolved;
+    editorApi?.setTheme?.(resolved);
+    if (button) {
+      button.innerHTML = THEME_ICONS[pref];
+      button.title = `Theme: ${THEME_LABELS[pref]} (click to switch)`;
+      button.setAttribute('aria-label', `Theme: ${THEME_LABELS[pref]}`);
+    }
+    if (select) select.value = pref;
+  };
+
+  button?.addEventListener('click', () => {
+    const idx = THEME_ORDER.indexOf(pref);
+    pref = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, pref);
+    } catch {
+      // Ignore quota errors.
+    }
+    apply();
+  });
+
+  select?.addEventListener('change', () => {
+    pref = THEME_ORDER.includes(select.value) ? select.value : 'system';
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, pref);
+    } catch {
+      // Ignore quota errors.
+    }
+    apply();
+  });
+
+  const media = window.matchMedia('(prefers-color-scheme: dark)');
+  media.addEventListener?.('change', () => {
+    if (pref === 'system') apply();
+  });
+
+  apply();
+}
+
+initThemeToggle();
 initEngineAvailability();
 initDocumentFontSetting();
 initHistoryPanel();

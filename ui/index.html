@@ -35,6 +35,7 @@
           </div>
           <span id="build-meta" class="muted" hidden></span>
           <span id="status" class="status" role="status" aria-live="polite">Loading...</span>
+          <button id="theme-toggle" type="button" class="theme-toggle" title="Theme: System" aria-label="Switch theme"></button>
           <button id="save-button" type="button" class="button button-secondary" title="Compile and save main.pdf">Save PDF</button>
         </div>
       </header>
@@ -128,6 +129,14 @@
           <div class="sidebar-view" data-view="settings" hidden>
             <div class="pane-header"><h2>Settings</h2></div>
             <div class="sidebar-settings">
+              <label class="settings-row">
+                <span>Theme</span>
+                <select id="settings-theme" class="settings-select">
+                  <option value="system">System</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </label>
               <label class="settings-row">
                 <span>Compiler engine</span>
                 <select id="settings-engine" class="settings-select">
