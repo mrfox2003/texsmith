@@ -1,12 +1,12 @@
 use std::{
     error::Error,
-    fs,
-    io::{self, BufRead, BufReader, ErrorKind},
+    fs::{self, OpenOptions},
+    io::{self, BufRead, BufReader, ErrorKind, Write},
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::{Mutex, mpsc},
+    sync::{Arc, Mutex, mpsc},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, path::BaseDirectory};
@@ -84,18 +84,106 @@ impl Drop for ServerProcess {
     }
 }
 
+fn normalize_windows_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(raw) = path.to_str() {
+            if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+                return PathBuf::from(format!(r"\\{rest}"));
+            }
+            if let Some(rest) = raw.strip_prefix(r"\\?\") {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    path
+}
+
+fn format_stderr_tail(stderr_lines: &Arc<Mutex<Vec<String>>>) -> String {
+    let Ok(lines) = stderr_lines.lock() else {
+        return String::new();
+    };
+    if lines.is_empty() {
+        String::new()
+    } else {
+        format!("\n\nServer output:\n{}", lines.join("\n"))
+    }
+}
+
+#[cfg(windows)]
+fn show_error_dialog(message: &str) {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MessageBoxW(
+            hwnd: *mut std::ffi::c_void,
+            lp_text: *const u16,
+            lp_caption: *const u16,
+            u_type: u32,
+        ) -> i32;
+    }
+
+    const MB_OK: u32 = 0x0000_0000;
+    const MB_ICONERROR: u32 = 0x0000_0010;
+
+    let title: Vec<u16> = OsStr::new("TeXsmith failed to start")
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let body: Vec<u16> = OsStr::new(message)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        MessageBoxW(
+            ptr::null_mut(),
+            body.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+pub fn report_startup_error(message: &str) {
+    eprintln!("TeXsmith failed to start: {message}");
+    let log_path = std::env::temp_dir().join("texsmith-startup.log");
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&log_path) {
+        let _ = writeln!(file, "[{timestamp}] {message}");
+    }
+    #[cfg(windows)]
+    {
+        let full_message = format!("{message}\n\nLog: {}", log_path.display());
+        show_error_dialog(&full_message);
+    }
+}
+
 fn application_root(app: &AppHandle) -> Result<PathBuf, Box<dyn Error>> {
     if cfg!(debug_assertions) {
-        return Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../"));
+        return Ok(normalize_windows_path(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../"),
+        ));
     }
-    Ok(app.path().resource_dir()?.join("app"))
+    Ok(normalize_windows_path(
+        app.path().resource_dir()?.join("app"),
+    ))
 }
 
 fn projects_root(app: &AppHandle) -> Result<PathBuf, Box<dyn Error>> {
     if cfg!(debug_assertions) {
-        return Ok(application_root(app)?.join("projects"));
+        return Ok(normalize_windows_path(
+            application_root(app)?.join("projects"),
+        ));
     }
-    Ok(app.path().document_dir()?.join("TeXsmith").join("projects"))
+    Ok(normalize_windows_path(
+        app.path().document_dir()?.join("TeXsmith").join("projects"),
+    ))
 }
 
 fn launch_server(
@@ -104,15 +192,16 @@ fn launch_server(
     projects: &PathBuf,
 ) -> Result<(Child, String), Box<dyn Error>> {
     fs::create_dir_all(projects)?;
-    let server_path = root.join("ui-server.mjs");
+    let server_path = normalize_windows_path(root.join("ui-server.mjs"));
     let mut command = if cfg!(debug_assertions) {
         let mut command = Command::new("node");
         command.arg(&server_path);
         command
     } else {
-        let runtime = app
-            .path()
-            .resolve("binaries/node-runtime.exe", BaseDirectory::Resource)?;
+        let runtime = normalize_windows_path(
+            app.path()
+                .resolve("binaries/node-runtime.exe", BaseDirectory::Resource)?,
+        );
         let mut command = Command::new(runtime);
         command.arg(&server_path);
         command
@@ -160,10 +249,20 @@ fn launch_server(
             }
         }
     });
+    let stderr_lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let stderr_buffer = Arc::clone(&stderr_lines);
     thread::spawn(move || {
         for line in BufReader::new(stderr).lines() {
             match line {
-                Ok(line) => eprintln!("TeXsmith server: {line}"),
+                Ok(line) => {
+                    eprintln!("TeXsmith server: {line}");
+                    if let Ok(mut lines) = stderr_buffer.lock() {
+                        if lines.len() >= 20 {
+                            lines.remove(0);
+                        }
+                        lines.push(line);
+                    }
+                }
                 Err(error) => {
                     eprintln!("Could not read TeXsmith server output: {error}");
                     return;
@@ -176,8 +275,9 @@ fn launch_server(
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
+                let tail = format_stderr_tail(&stderr_lines);
                 return Err(io::Error::other(format!(
-                    "TeXsmith server exited before becoming ready ({status})"
+                    "TeXsmith server exited before becoming ready ({status}){tail}"
                 ))
                 .into());
             }
@@ -190,9 +290,10 @@ fn launch_server(
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             stop_child(&mut child);
+            let tail = format_stderr_tail(&stderr_lines);
             return Err(io::Error::new(
                 ErrorKind::TimedOut,
-                "TeXsmith server did not become ready within 15 seconds",
+                format!("TeXsmith server did not become ready within 15 seconds{tail}"),
             )
             .into());
         }
@@ -218,9 +319,11 @@ fn launch_server(
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 stop_child(&mut child);
-                return Err(
-                    io::Error::other("TeXsmith server stopped before becoming ready").into(),
-                );
+                let tail = format_stderr_tail(&stderr_lines);
+                return Err(io::Error::other(format!(
+                    "TeXsmith server stopped before becoming ready{tail}"
+                ))
+                .into());
             }
         }
     }

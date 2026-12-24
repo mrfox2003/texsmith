@@ -1730,8 +1730,21 @@ export function createUiServer({
   });
 }
 
+function normalizeEntryPath(filePath) {
+  let normalized = path.resolve(filePath);
+  if (process.platform === 'win32') {
+    if (normalized.startsWith('\\\\?\\UNC\\')) {
+      normalized = `\\\\${normalized.slice(8)}`;
+    } else if (normalized.startsWith('\\\\?\\')) {
+      normalized = normalized.slice(4);
+    }
+    normalized = normalized.toLowerCase();
+  }
+  return normalized;
+}
+
 const isDirectRun =
-  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && normalizeEntryPath(process.argv[1]) === normalizeEntryPath(fileURLToPath(import.meta.url));
 const desktopMode = process.env.TEXSMITH_DESKTOP === '1' || process.argv.includes('--desktop');
 
 if (isDirectRun) {

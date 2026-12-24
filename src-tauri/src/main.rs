@@ -3,7 +3,7 @@
 
 fn main() {
     if let Err(error) = texsmith_lib::run() {
-        eprintln!("TeXsmith failed to start: {error}");
+        texsmith_lib::report_startup_error(&error.to_string());
         std::process::exit(1);
     }
 }

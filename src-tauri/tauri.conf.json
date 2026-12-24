@@ -25,6 +25,7 @@
       "icons/icon.ico"
     ],
     "resources": {
+      "../package.json": "app/package.json",
       "../ui-server.mjs": "app/ui-server.mjs",
       "../diagnostics.mjs": "app/diagnostics.mjs",
       "../texbuild": "app/texbuild",
