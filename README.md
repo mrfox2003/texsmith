@@ -60,13 +60,15 @@ Open `http://127.0.0.1:4173`. The server binds to `127.0.0.1` only; it is not ho
 Controls:
 
 - The `Projects` sidebar lists each project folder with a collapsible `.tex` file list. Click a `.tex` file to open it; the active project expands automatically and the active file is highlighted. The top bar shows the active project path and the editor header shows the active filename.
+- The `+` button in the `Projects` header creates a new project with a starter `main.tex`. Project-row icons add a new `.tex` file, upload a local `.tex` file, or delete the project when more than one exists; file-row trash icons delete non-`main.tex` files. New files and uploads open automatically, and duplicate names are rejected.
+- Deletions ask for confirmation. The last remaining project and `main.tex` are protected; deleting the active file opens `main.tex`, and deleting the active project loads another project. Unsaved changes are called out before deletion.
 - Switching projects or `.tex` files with unsaved edits offers `Save & Switch`, `Discard & Switch`, or `Cancel`; saving here writes the current `.tex` file without compiling.
 - `Recompile` in the PDF toolbar or `Ctrl/Cmd+Enter` saves the open `.tex` file and compiles `main.tex`, then refreshes the PDF preview. Switching files within the same project keeps the current PDF preview and zoom.
 - `Save PDF`, the download icon in the PDF toolbar, or `Ctrl/Cmd+S` saves the open `.tex` file, compiles `main.tex`, and opens a native Save dialog in Chrome/Edge (or downloads `main.pdf` in other browsers).
 - The page arrows and counter navigate the rendered PDF; the minus and plus buttons adjust preview zoom.
 - `Tab` inserts two spaces in the editor.
 
-Projects are direct subfolders of `projects/`; only direct `.tex` files in each project root are listed. `main.tex` is the build entrypoint. Set `TEXSMITH_PROJECTS_DIR` to use another projects root.
+Projects are direct subfolders of `projects/`; only direct `.tex` files in each project root are listed. `main.tex` is the build entrypoint and cannot be deleted. Uploads are read as UTF-8 `.tex` files within the 2 MB request limit. Set `TEXSMITH_PROJECTS_DIR` to use another projects root.
 
 PDF rendering uses PDF.js served locally from `node_modules/pdfjs-dist`; the UI does not load scripts from a CDN.
 

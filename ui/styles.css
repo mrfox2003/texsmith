@@ -215,12 +215,60 @@ textarea {
   pointer-events: none;
 }
 
+.sidebar-action,
+.tree-action {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sidebar-action:hover,
+.tree-action:hover {
+  background: rgba(15, 23, 42, 0.08);
+  color: var(--text);
+}
+
+.tree-action-danger:hover {
+  color: var(--danger);
+}
+
+.sidebar-action:focus-visible,
+.tree-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.sidebar-action:disabled,
+.tree-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.tree-project-row {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+}
+
+.tree-project-row:hover {
+  background: var(--surface-muted);
+}
+
 .tree-project-button {
   display: flex;
   align-items: center;
   gap: 4px;
-  width: 100%;
-  padding: 5px 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 5px 4px 5px 10px;
   border: 0;
   background: transparent;
   color: var(--text);
@@ -230,10 +278,37 @@ textarea {
   cursor: pointer;
 }
 
+.tree-project-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex: 0 0 auto;
+}
+
+.tree-file-row {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+}
+
+.tree-file-row:hover {
+  background: var(--surface-muted);
+}
+
+.tree-file-row.is-active {
+  background: rgba(20, 122, 61, 0.12);
+}
+
+.tree-file-row.is-active .tree-file {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .tree-file {
   display: block;
-  width: 100%;
-  padding: 4px 10px 4px 28px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 4px 4px 28px;
   border: 0;
   background: transparent;
   color: var(--text);
@@ -246,11 +321,6 @@ textarea {
   white-space: nowrap;
 }
 
-.tree-project-button:hover,
-.tree-file:hover {
-  background: var(--surface-muted);
-}
-
 .tree-project-button:focus-visible,
 .tree-file:focus-visible {
   outline: 2px solid var(--accent);
@@ -258,12 +328,6 @@ textarea {
 }
 
 .tree-project-button.is-active {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.tree-file.is-active {
-  background: rgba(20, 122, 61, 0.12);
   color: var(--accent);
   font-weight: 600;
 }
@@ -550,6 +614,48 @@ textarea {
   margin: 0 0 18px;
   color: var(--muted);
   line-height: 1.5;
+}
+
+.dialog-field {
+  margin-bottom: 18px;
+}
+
+.dialog-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dialog-input {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.dialog-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.dialog-field .dialog-error {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.dialog-card > .dialog-error {
+  margin: 8px 0 18px;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .dialog-actions {

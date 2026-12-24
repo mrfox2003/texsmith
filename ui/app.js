@@ -22,20 +22,47 @@ const unsavedMessage = document.querySelector('#unsaved-message');
 const saveSwitchButton = document.querySelector('#save-switch');
 const discardSwitchButton = document.querySelector('#discard-switch');
 const cancelSwitchButton = document.querySelector('#cancel-switch');
+const newProjectButton = document.querySelector('#new-project-button');
+const fileUpload = document.querySelector('#file-upload');
+const inputDialog = document.querySelector('#input-dialog');
+const inputForm = document.querySelector('#input-form');
+const inputTitle = document.querySelector('#input-title');
+const inputLabel = document.querySelector('#input-label');
+const inputValue = document.querySelector('#input-value');
+const inputError = document.querySelector('#input-error');
+const inputCancel = document.querySelector('#input-cancel');
+const inputConfirm = document.querySelector('#input-confirm');
+const confirmDialog = document.querySelector('#confirm-dialog');
+const confirmTitle = document.querySelector('#confirm-title');
+const confirmMessage = document.querySelector('#confirm-message');
+const confirmError = document.querySelector('#confirm-error');
+const confirmCancel = document.querySelector('#confirm-cancel');
+const confirmDelete = document.querySelector('#confirm-delete');
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2.5;
 const ZOOM_STEP = 0.1;
+const TREE_ICONS = {
+  plus: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>',
+  upload: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4" /><path d="m7 9 5-5 5 5" /><path d="M5 20h14" /></svg>',
+  trash: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V4h6v3" /><path d="M6 7l1 13h10l1-13" /><path d="M10 11v5" /><path d="M14 11v5" /></svg>',
+};
 
 let dirty = false;
 let saving = false;
 let compiling = false;
 let dialogBusy = false;
 let projects = [];
+let defaultProject = '';
 const expandedProjects = new Set();
 let currentProject = '';
 let currentFile = 'main.tex';
 let pendingTarget = null;
+let inputTarget = null;
+let inputBusy = false;
+let confirmTarget = null;
+let confirmBusy = false;
+let uploadTargetProject = '';
 let pdfjsPromise = null;
 let pdfLoadingTask = null;
 let pdfDocument = null;
@@ -66,6 +93,7 @@ function setBusy(isBusy) {
   saveButton.disabled = isBusy;
   downloadPdfButton.disabled = isBusy;
   compileButton.disabled = isBusy;
+  newProjectButton.disabled = isBusy;
   projectTree.classList.toggle('is-busy', isBusy);
   projectTree.inert = isBusy;
 }
@@ -75,6 +103,24 @@ function setDialogBusy(isBusy) {
   saveSwitchButton.disabled = isBusy;
   discardSwitchButton.disabled = isBusy;
   cancelSwitchButton.disabled = isBusy;
+}
+
+function showDialogError(element, message) {
+  element.textContent = message;
+  element.hidden = !message;
+}
+
+function setInputBusy(isBusy) {
+  inputBusy = isBusy;
+  inputValue.disabled = isBusy;
+  inputCancel.disabled = isBusy;
+  inputConfirm.disabled = isBusy;
+}
+
+function setConfirmBusy(isBusy) {
+  confirmBusy = isBusy;
+  confirmCancel.disabled = isBusy;
+  confirmDelete.disabled = isBusy;
 }
 
 function getPdfjs() {
@@ -274,12 +320,28 @@ function compareFiles(a, b) {
   return a.localeCompare(b);
 }
 
+function createTreeAction({ action, project, file, label, icon, danger = false }) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = danger ? 'tree-action tree-action-danger' : 'tree-action';
+  button.dataset.action = action;
+  button.dataset.project = project;
+  if (file) button.dataset.file = file;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.innerHTML = icon;
+  return button;
+}
+
 function renderTree() {
   projectTree.replaceChildren(
     ...projects.map((project) => {
       const expanded = expandedProjects.has(project.name);
       const projectRow = document.createElement('div');
       projectRow.className = 'tree-project';
+
+      const projectHeader = document.createElement('div');
+      projectHeader.className = 'tree-project-row';
 
       const projectButton = document.createElement('button');
       projectButton.type = 'button';
@@ -294,7 +356,19 @@ function renderTree() {
       projectName.className = 'tree-project-name';
       projectName.textContent = project.name;
       projectButton.appendChild(projectName);
-      projectRow.appendChild(projectButton);
+      projectHeader.appendChild(projectButton);
+
+      const projectActions = document.createElement('div');
+      projectActions.className = 'tree-project-actions';
+      projectActions.append(
+        createTreeAction({ action: 'new-file', project: project.name, label: `New file in ${project.name}`, icon: TREE_ICONS.plus }),
+        createTreeAction({ action: 'upload-file', project: project.name, label: `Upload .tex file to ${project.name}`, icon: TREE_ICONS.upload }),
+      );
+      if (projects.length > 1) {
+        projectActions.appendChild(createTreeAction({ action: 'delete-project', project: project.name, label: `Delete project ${project.name}`, icon: TREE_ICONS.trash, danger: true }));
+      }
+      projectHeader.appendChild(projectActions);
+      projectRow.appendChild(projectHeader);
 
       const files = document.createElement('div');
       files.className = 'tree-files';
@@ -308,17 +382,24 @@ function renderTree() {
       }
 
       for (const file of project.files) {
+        const fileRow = document.createElement('div');
+        fileRow.className = 'tree-file-row';
+        const active = project.name === currentProject && file === currentFile;
+        if (active) fileRow.classList.add('is-active');
+
         const fileButton = document.createElement('button');
         fileButton.type = 'button';
         fileButton.className = 'tree-file';
         fileButton.dataset.project = project.name;
         fileButton.dataset.file = file;
         fileButton.textContent = file;
-        if (project.name === currentProject && file === currentFile) {
-          fileButton.classList.add('is-active');
-          fileButton.setAttribute('aria-current', 'true');
+        if (active) fileButton.setAttribute('aria-current', 'true');
+        fileRow.appendChild(fileButton);
+
+        if (file !== 'main.tex') {
+          fileRow.appendChild(createTreeAction({ action: 'delete-file', project: project.name, file, label: `Delete ${file}`, icon: TREE_ICONS.trash, danger: true }));
         }
-        files.appendChild(fileButton);
+        files.appendChild(fileRow);
       }
 
       projectRow.appendChild(files);
@@ -352,19 +433,25 @@ function setActiveDocument(data) {
 async function loadProjects() {
   const data = await request('/api/projects');
   projects = data.projects;
+  defaultProject = data.defaultProject || '';
   renderTree();
+}
+
+function preferredProjectName() {
+  if (projects.some((project) => project.name === defaultProject)) return defaultProject;
+  return projects[0]?.name;
 }
 
 async function loadProject(projectName, fileName = 'main.tex') {
   const params = new URLSearchParams();
   if (projectName) params.set('project', projectName);
   if (fileName) params.set('file', fileName);
-  const isProjectChange = !currentProject || Boolean(projectName && projectName !== currentProject);
   setBusy(true);
   setStatus('Loading...', 'busy');
 
   try {
     const data = await request(`/api/project?${params}`);
+    const isProjectChange = !currentProject || data.name !== currentProject;
     if (isProjectChange) showPdf(false);
     setActiveDocument(data);
     editor.value = data.source;
@@ -393,6 +480,15 @@ async function switchTo(target) {
   await loadProject(target.project, target.file);
 }
 
+async function requestSwitch(target) {
+  if (!target || (target.project === currentProject && target.file === currentFile)) return;
+  if (dirty) {
+    openUnsavedDialog(target);
+    return;
+  }
+  await switchTo(target);
+}
+
 async function saveCurrentSource() {
   await request(
     `/api/project?project=${encodeURIComponent(currentProject)}&file=${encodeURIComponent(currentFile)}`,
@@ -402,6 +498,109 @@ async function saveCurrentSource() {
       body: JSON.stringify({ source: editor.value }),
     },
   );
+}
+
+function openInputDialog({ mode, project = '' }) {
+  inputTarget = { mode, project };
+  showDialogError(inputError, '');
+  inputValue.value = '';
+  if (mode === 'project') {
+    inputTitle.textContent = 'New project';
+    inputLabel.textContent = 'Project name';
+    inputValue.placeholder = 'my-paper';
+    inputConfirm.textContent = 'Create project';
+  } else {
+    inputTitle.textContent = 'New file';
+    inputLabel.textContent = `File name in ${project}`;
+    inputValue.placeholder = 'section.tex';
+    inputConfirm.textContent = 'Create file';
+  }
+  setInputBusy(false);
+  inputDialog.showModal();
+  inputValue.focus();
+}
+
+function closeInputDialog() {
+  inputTarget = null;
+  if (inputDialog.open) inputDialog.close();
+}
+
+function openDeleteProjectDialog(project) {
+  confirmTarget = { type: 'project', project };
+  const warning = project === currentProject && dirty ? ' Unsaved changes in the current file will be lost.' : '';
+  confirmTitle.textContent = 'Delete project';
+  confirmMessage.textContent = `Delete "${project}" and all its files, including build output? This cannot be undone.${warning}`;
+  confirmDelete.textContent = 'Delete project';
+  showDialogError(confirmError, '');
+  setConfirmBusy(false);
+  confirmDialog.showModal();
+  confirmCancel.focus();
+}
+
+function openDeleteFileDialog(project, file) {
+  confirmTarget = { type: 'file', project, file };
+  const warning = project === currentProject && file === currentFile && dirty ? ' Unsaved changes in the current file will be lost.' : '';
+  confirmTitle.textContent = 'Delete file';
+  confirmMessage.textContent = `Delete "${file}" from "${project}"? This cannot be undone.${warning}`;
+  confirmDelete.textContent = 'Delete file';
+  showDialogError(confirmError, '');
+  setConfirmBusy(false);
+  confirmDialog.showModal();
+  confirmCancel.focus();
+}
+
+function closeConfirmDialog() {
+  confirmTarget = null;
+  if (confirmDialog.open) confirmDialog.close();
+}
+
+function chooseUploadFile(project) {
+  uploadTargetProject = project;
+  fileUpload.value = '';
+  fileUpload.click();
+}
+
+async function finishTreeChange(target) {
+  try {
+    await loadProjects();
+    expandedProjects.add(target.project);
+    renderTree();
+    setStatus('Ready');
+    await requestSwitch(target);
+  } catch (error) {
+    setStatus('Load failed', 'error');
+    setOutput(error.message);
+  }
+}
+
+async function finishDelete(target) {
+  const deletedActiveProject = target.type === 'project' && target.project === currentProject;
+  const deletedActiveFile = target.type === 'file' && target.project === currentProject && target.file === currentFile;
+
+  if (target.type === 'project') expandedProjects.delete(target.project);
+  if (deletedActiveProject || deletedActiveFile) setDirty(false);
+
+  try {
+    await loadProjects();
+  } catch (error) {
+    setStatus('Load failed', 'error');
+    setOutput(error.message);
+    return;
+  }
+
+  if (deletedActiveProject) {
+    await loadProject(preferredProjectName());
+    return;
+  }
+
+  if (deletedActiveFile) {
+    const project = projects.find((item) => item.name === target.project);
+    const nextFile = project?.files.includes('main.tex') ? 'main.tex' : project?.files[0];
+    await loadProject(target.project, nextFile || 'main.tex');
+    return;
+  }
+
+  setStatus('Ready');
 }
 
 function closeUnsavedDialog() {
@@ -583,6 +782,16 @@ downloadPdfButton.addEventListener('click', savePdf);
 compileButton.addEventListener('click', compileProject);
 projectTree.addEventListener('click', async (event) => {
   if (saving || compiling) return;
+  const actionButton = event.target.closest('.tree-action');
+  if (actionButton) {
+    const { action, project, file } = actionButton.dataset;
+    if (action === 'new-file') openInputDialog({ mode: 'file', project });
+    else if (action === 'upload-file') chooseUploadFile(project);
+    else if (action === 'delete-project') openDeleteProjectDialog(project);
+    else if (action === 'delete-file') openDeleteFileDialog(project, file);
+    return;
+  }
+
   const projectButton = event.target.closest('.tree-project-button');
   if (projectButton) {
     const projectName = projectButton.dataset.project;
@@ -597,13 +806,124 @@ projectTree.addEventListener('click', async (event) => {
 
   const fileButton = event.target.closest('.tree-file');
   if (!fileButton) return;
-  const target = { project: fileButton.dataset.project, file: fileButton.dataset.file };
-  if (target.project === currentProject && target.file === currentFile) return;
-  if (dirty) {
-    openUnsavedDialog(target);
+  await requestSwitch({ project: fileButton.dataset.project, file: fileButton.dataset.file });
+});
+newProjectButton.addEventListener('click', () => {
+  if (saving || compiling) return;
+  openInputDialog({ mode: 'project' });
+});
+inputForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!inputTarget || inputBusy) return;
+  const raw = inputValue.value.trim();
+  if (!raw) {
+    showDialogError(inputError, inputTarget.mode === 'project' ? 'Enter a project name.' : 'Enter a file name.');
+    inputValue.focus();
     return;
   }
-  await switchTo(target);
+
+  const target = inputTarget;
+  let name = raw;
+  if (target.mode === 'file' && !name.endsWith('.tex')) name += '.tex';
+  showDialogError(inputError, '');
+  setInputBusy(true);
+  setStatus(target.mode === 'project' ? 'Creating project...' : 'Creating file...', 'busy');
+
+  try {
+    if (target.mode === 'project') {
+      await request('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+    } else {
+      await request(`/api/project?project=${encodeURIComponent(target.project)}&file=${encodeURIComponent(name)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: '' }),
+      });
+    }
+  } catch (error) {
+    setStatus('Create failed', 'error');
+    setOutput(error.message);
+    showDialogError(inputError, error.message);
+    setInputBusy(false);
+    return;
+  }
+
+  closeInputDialog();
+  setInputBusy(false);
+  await finishTreeChange(
+    target.mode === 'project'
+      ? { project: name, file: 'main.tex' }
+      : { project: target.project, file: name },
+  );
+});
+inputCancel.addEventListener('click', () => {
+  if (!inputBusy) closeInputDialog();
+});
+inputDialog.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  if (!inputBusy) closeInputDialog();
+});
+confirmDelete.addEventListener('click', async () => {
+  if (!confirmTarget || confirmBusy) return;
+  const target = confirmTarget;
+  setConfirmBusy(true);
+  setStatus(target.type === 'project' ? 'Deleting project...' : 'Deleting file...', 'busy');
+
+  try {
+    const params = new URLSearchParams({ project: target.project });
+    if (target.type === 'file') params.set('file', target.file);
+    await request(`/api/project?${params}`, { method: 'DELETE' });
+  } catch (error) {
+    setStatus('Delete failed', 'error');
+    setOutput(error.message);
+    showDialogError(confirmError, error.message);
+    setConfirmBusy(false);
+    return;
+  }
+
+  closeConfirmDialog();
+  setConfirmBusy(false);
+  await finishDelete(target);
+});
+confirmCancel.addEventListener('click', () => {
+  if (!confirmBusy) closeConfirmDialog();
+});
+confirmDialog.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  if (!confirmBusy) closeConfirmDialog();
+});
+fileUpload.addEventListener('change', async () => {
+  const file = fileUpload.files?.[0];
+  fileUpload.value = '';
+  if (!file || !uploadTargetProject) return;
+  const project = uploadTargetProject;
+  if (!file.name.endsWith('.tex')) {
+    setStatus('Upload failed', 'error');
+    setOutput('Only .tex files can be uploaded.');
+    return;
+  }
+
+  setBusy(true);
+  setStatus('Uploading...', 'busy');
+  try {
+    const source = await file.text();
+    await request(`/api/project?project=${encodeURIComponent(project)}&file=${encodeURIComponent(file.name)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source }),
+    });
+  } catch (error) {
+    setStatus('Upload failed', 'error');
+    setOutput(error.message);
+    setBusy(false);
+    return;
+  }
+
+  setBusy(false);
+  await finishTreeChange({ project, file: file.name });
 });
 prevPageButton.addEventListener('click', () => goToPage(currentPage - 1));
 nextPageButton.addEventListener('click', () => goToPage(currentPage + 1));
@@ -620,6 +940,7 @@ unsavedDialog.addEventListener('cancel', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (!event.ctrlKey && !event.metaKey) return;
+  if (unsavedDialog.open || inputDialog.open || confirmDialog.open) return;
 
   if (event.key.toLowerCase() === 's') {
     event.preventDefault();
@@ -644,7 +965,7 @@ async function init() {
     setOutput(error.message);
     return;
   }
-  await loadProject();
+  await loadProject(preferredProjectName());
 }
 
 updatePdfControls();

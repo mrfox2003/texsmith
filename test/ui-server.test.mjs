@@ -266,6 +266,142 @@ test('rejects invalid file names', async (t) => {
   assert.equal(compiled.status, 400);
 });
 
+test('creates a project with starter main.tex', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const created = await fetch(`${baseUrl}/api/projects`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'paper' }),
+  });
+  assert.equal(created.status, 201);
+  const createdData = await created.json();
+  assert.equal(createdData.ok, true);
+  assert.equal(createdData.project.name, 'paper');
+  assert.deepEqual(createdData.project.files, ['main.tex']);
+  assert.match(readFileSync(path.join(projectsDir, 'paper', 'main.tex'), 'utf8'), /\\documentclass\{article\}/);
+
+  const listed = await fetch(`${baseUrl}/api/projects`).then((response) => response.json());
+  assert.deepEqual(listed.projects.map((project) => project.name), ['main', 'paper']);
+
+  const duplicate = await fetch(`${baseUrl}/api/projects`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'paper' }),
+  });
+  assert.equal(duplicate.status, 409);
+
+  for (const name of ['', '../escape', '.hidden', 'nested/project']) {
+    const response = await fetch(`${baseUrl}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    assert.equal(response.status, 400, name);
+  }
+});
+
+test('creates and deletes .tex files', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const demoDir = path.join(projectsDir, 'demo');
+  mkdirSync(demoDir, { recursive: true });
+  writeFileSync(path.join(demoDir, 'main.tex'), 'main source\n');
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const created = await fetch(`${baseUrl}/api/project?project=demo&file=section.tex`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: 'section source\n' }),
+  });
+  assert.equal(created.status, 201);
+  assert.equal(readFileSync(path.join(demoDir, 'section.tex'), 'utf8'), 'section source\n');
+
+  const duplicate = await fetch(`${baseUrl}/api/project?project=demo&file=section.tex`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: '' }),
+  });
+  assert.equal(duplicate.status, 409);
+
+  const empty = await fetch(`${baseUrl}/api/project?project=demo&file=empty.tex`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  assert.equal(empty.status, 201);
+  assert.equal(readFileSync(path.join(demoDir, 'empty.tex'), 'utf8'), '');
+
+  const missingProject = await fetch(`${baseUrl}/api/project?project=missing&file=section.tex`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: '' }),
+  });
+  assert.equal(missingProject.status, 404);
+
+  for (const file of ['..%2Fescape.tex', 'nested%2Ffile.tex', '.hidden.tex', 'notes.txt']) {
+    const response = await fetch(`${baseUrl}/api/project?project=demo&file=${file}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: '' }),
+    });
+    assert.equal(response.status, 400, file);
+  }
+
+  const deleted = await fetch(`${baseUrl}/api/project?project=demo&file=section.tex`, { method: 'DELETE' });
+  assert.equal(deleted.status, 200);
+  assert.equal(existsSync(path.join(demoDir, 'section.tex')), false);
+  assert.equal(readFileSync(path.join(demoDir, 'main.tex'), 'utf8'), 'main source\n');
+
+  const deleteMain = await fetch(`${baseUrl}/api/project?project=demo&file=main.tex`, { method: 'DELETE' });
+  assert.equal(deleteMain.status, 400);
+  assert.equal(existsSync(path.join(demoDir, 'main.tex')), true);
+
+  const deleteMissing = await fetch(`${baseUrl}/api/project?project=demo&file=missing.tex`, { method: 'DELETE' });
+  assert.equal(deleteMissing.status, 404);
+});
+
+test('deletes projects and protects the last one', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const demoDir = path.join(projectsDir, 'demo');
+  const paperDir = path.join(projectsDir, 'paper');
+  mkdirSync(demoDir, { recursive: true });
+  mkdirSync(paperDir, { recursive: true });
+  writeFileSync(path.join(demoDir, 'main.tex'), 'demo source\n');
+  writeFileSync(path.join(demoDir, 'notes.txt'), 'notes\n');
+  writeFileSync(path.join(paperDir, 'main.tex'), 'paper source\n');
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const deletedDefault = await fetch(`${baseUrl}/api/project?project=main`, { method: 'DELETE' });
+  assert.equal(deletedDefault.status, 200);
+  assert.equal(existsSync(projectDir), false);
+
+  const deletedOther = await fetch(`${baseUrl}/api/project?project=paper`, { method: 'DELETE' });
+  assert.equal(deletedOther.status, 200);
+  assert.equal(existsSync(paperDir), false);
+
+  const listAfterDelete = await fetch(`${baseUrl}/api/projects`).then((result) => result.json());
+  assert.equal(listAfterDelete.defaultProject, 'demo');
+  assert.deepEqual(listAfterDelete.projects.map((project) => project.name), ['demo']);
+
+  const deleteLast = await fetch(`${baseUrl}/api/project?project=demo`, { method: 'DELETE' });
+  assert.equal(deleteLast.status, 400);
+  assert.equal(existsSync(demoDir), true);
+
+  const emptyFile = await fetch(`${baseUrl}/api/project?project=demo&file=`, { method: 'DELETE' });
+  assert.equal(emptyFile.status, 400);
+  assert.equal(existsSync(demoDir), true);
+
+  const missing = await fetch(`${baseUrl}/api/project?project=paper`, { method: 'DELETE' });
+  assert.equal(missing.status, 404);
+
+  const noName = await fetch(`${baseUrl}/api/project`, { method: 'DELETE' });
+  assert.equal(noName.status, 400);
+
+  const invalid = await fetch(`${baseUrl}/api/project?project=..%2Fescape`, { method: 'DELETE' });
+  assert.equal(invalid.status, 400);
+});
+
 test('compiles and serves the PDF', async (t) => {
   const { projectDir, env } = createFixture(t);
   const baseUrl = await startServer(t, { projectDir, env });

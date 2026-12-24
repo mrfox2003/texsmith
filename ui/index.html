@@ -26,6 +26,12 @@
         <aside class="sidebar" aria-label="Projects">
           <div class="pane-header sidebar-header">
             <h2>Projects</h2>
+            <button id="new-project-button" class="sidebar-action" type="button" title="New project" aria-label="New project">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M12 5v14" />
+                <path d="M5 12h14" />
+              </svg>
+            </button>
           </div>
           <nav id="project-tree" class="project-tree" aria-label="Project files"></nav>
         </aside>
@@ -119,6 +125,35 @@
         </div>
       </div>
     </dialog>
+
+    <dialog id="input-dialog" class="dialog" aria-labelledby="input-title">
+      <form id="input-form" class="dialog-card" method="dialog">
+        <h2 id="input-title"></h2>
+        <div class="dialog-field">
+          <label id="input-label" class="dialog-label" for="input-value"></label>
+          <input id="input-value" class="dialog-input" type="text" autocomplete="off" spellcheck="false" />
+          <p id="input-error" class="dialog-error" role="alert" hidden></p>
+        </div>
+        <div class="dialog-actions">
+          <button id="input-cancel" class="button button-secondary" type="button">Cancel</button>
+          <button id="input-confirm" class="button button-primary" type="submit">Create</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title">
+      <div class="dialog-card">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-message"></p>
+        <p id="confirm-error" class="dialog-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button id="confirm-cancel" class="button button-secondary" type="button">Cancel</button>
+          <button id="confirm-delete" class="button button-danger" type="button">Delete</button>
+        </div>
+      </div>
+    </dialog>
+
+    <input id="file-upload" type="file" accept=".tex" hidden />
     <script type="module" src="/app.js"></script>
   </body>
 </html>

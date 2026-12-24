@@ -157,9 +157,43 @@ function resolveFile(projectDir, fileName) {
   return { name, path: filePath };
 }
 
+function validateProjectName(projectName) {
+  if (
+    typeof projectName !== 'string' ||
+    projectName === '' ||
+    projectName.trim() !== projectName ||
+    projectName === '.' ||
+    projectName === '..' ||
+    projectName.startsWith('.') ||
+    projectName.includes('\0') ||
+    /[\\/]/.test(projectName)
+  ) {
+    const error = new Error('Invalid project name');
+    error.statusCode = 400;
+    throw error;
+  }
+}
+
 function isRegularFile(filePath) {
   try {
     return lstatSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function isRealDirectory(dir) {
+  try {
+    return lstatSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function pathExists(filePath) {
+  try {
+    lstatSync(filePath);
+    return true;
   } catch {
     return false;
   }
@@ -245,42 +279,27 @@ export function createUiServer({
     return relative && !relative.startsWith('..') ? relative : dir;
   }
 
-  function resolveProject(projectName) {
-    if (projectName === null || projectName === undefined || projectName === '') {
-      return { name: defaultProjectName, dir: resolvedProjectDir };
-    }
-
-    if (
-      typeof projectName !== 'string' ||
-      projectName.trim() !== projectName ||
-      projectName === '.' ||
-      projectName === '..' ||
-      projectName.startsWith('.') ||
-      projectName.includes('\0') ||
-      /[\\/]/.test(projectName)
-    ) {
-      const error = new Error('Invalid project name');
-      error.statusCode = 400;
-      throw error;
-    }
-
+  function resolveProjectDir(projectName) {
+    validateProjectName(projectName);
     const dir = path.resolve(resolvedProjectsDir, projectName);
     if (path.dirname(dir) !== resolvedProjectsDir) {
       const error = new Error('Invalid project name');
       error.statusCode = 400;
       throw error;
     }
+    return dir;
+  }
 
-    return { name: projectName, dir };
+  function resolveProject(projectName) {
+    if (projectName === null || projectName === undefined || projectName === '') {
+      return { name: defaultProjectName, dir: resolvedProjectDir };
+    }
+    return { name: projectName, dir: resolveProjectDir(projectName) };
   }
 
   function listProjects() {
     mkdirSync(resolvedProjectsDir, { recursive: true });
-    if (path.dirname(resolvedProjectDir) === resolvedProjectsDir) {
-      ensureProject(resolvedProjectDir);
-    }
-
-    return readdirSync(resolvedProjectsDir, { withFileTypes: true })
+    const readProjects = () => readdirSync(resolvedProjectsDir, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
       .map((entry) => {
         const dir = path.join(resolvedProjectsDir, entry.name);
@@ -291,6 +310,16 @@ export function createUiServer({
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
+
+    let projects = readProjects();
+    if (path.dirname(resolvedProjectDir) === resolvedProjectsDir) {
+      const hasDefault = projects.some((project) => project.name === defaultProjectName);
+      if (projects.length === 0 || (hasDefault && !existsSync(path.join(resolvedProjectDir, 'main.tex')))) {
+        ensureProject(resolvedProjectDir);
+        projects = readProjects();
+      }
+    }
+    return projects;
   }
 
   async function handleRequest(req, res) {
@@ -322,9 +351,40 @@ export function createUiServer({
     }
 
     if (pathname === '/api/projects' && method === 'GET') {
-      sendJson(res, 200, {
-        projects: listProjects(),
-        defaultProject: defaultProjectName,
+      const projects = listProjects();
+      const defaultProject = projects.some((project) => project.name === defaultProjectName)
+        ? defaultProjectName
+        : projects[0]?.name || defaultProjectName;
+      sendJson(res, 200, { projects, defaultProject });
+      return;
+    }
+
+    if (pathname === '/api/projects' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const name = body.name;
+      const dir = resolveProjectDir(name);
+      mkdirSync(resolvedProjectsDir, { recursive: true });
+      if (pathExists(dir)) {
+        sendJson(res, 409, { ok: false, error: `Project already exists: ${name}` });
+        return;
+      }
+      try {
+        mkdirSync(dir);
+      } catch (error) {
+        if (error.code === 'EEXIST') {
+          sendJson(res, 409, { ok: false, error: `Project already exists: ${name}` });
+          return;
+        }
+        throw error;
+      }
+      ensureProject(dir);
+      sendJson(res, 201, {
+        ok: true,
+        project: {
+          name,
+          label: projectLabel(dir),
+          files: listTexFiles(dir),
+        },
       });
       return;
     }
@@ -348,12 +408,78 @@ export function createUiServer({
       return;
     }
 
+    if (pathname === '/api/project' && method === 'POST') {
+      const project = resolveProject(url.searchParams.get('project'));
+      const file = resolveFile(project.dir, url.searchParams.get('file'));
+      if (!isRealDirectory(project.dir)) {
+        sendJson(res, 404, { ok: false, error: `Project not found: ${project.name}` });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const source = body.source === undefined ? '' : body.source;
+      validateSource(source);
+      if (pathExists(file.path)) {
+        sendJson(res, 409, { ok: false, error: `File already exists: ${file.name}` });
+        return;
+      }
+      try {
+        writeFileSync(file.path, source, { encoding: 'utf8', flag: 'wx' });
+      } catch (error) {
+        if (error.code === 'EEXIST') {
+          sendJson(res, 409, { ok: false, error: `File already exists: ${file.name}` });
+          return;
+        }
+        throw error;
+      }
+      sendJson(res, 201, { ok: true, name: project.name, file: file.name });
+      return;
+    }
+
     if (pathname === '/api/project' && method === 'PUT') {
       const project = resolveProject(url.searchParams.get('project'));
       const file = resolveFile(project.dir, url.searchParams.get('file'));
       const body = await readJsonBody(req);
       validateSource(body.source);
       saveSource(project.dir, body.source, file.name);
+      sendJson(res, 200, { ok: true, name: project.name, file: file.name });
+      return;
+    }
+
+    if (pathname === '/api/project' && method === 'DELETE') {
+      if (compiling) {
+        sendJson(res, 409, { ok: false, error: 'A compile is already running.' });
+        return;
+      }
+      const projectName = url.searchParams.get('project');
+      if (!projectName) {
+        sendJson(res, 400, { ok: false, error: 'Project name is required' });
+        return;
+      }
+      const project = resolveProject(projectName);
+      if (!url.searchParams.has('file')) {
+        if (!isRealDirectory(project.dir)) {
+          sendJson(res, 404, { ok: false, error: `Project not found: ${project.name}` });
+          return;
+        }
+        if (listProjects().length <= 1) {
+          sendJson(res, 400, { ok: false, error: 'Cannot delete the last project' });
+          return;
+        }
+        rmSync(project.dir, { recursive: true, force: true });
+        sendJson(res, 200, { ok: true, name: project.name });
+        return;
+      }
+
+      const file = resolveFile(project.dir, url.searchParams.get('file'));
+      if (file.name === 'main.tex') {
+        sendJson(res, 400, { ok: false, error: 'Cannot delete main.tex' });
+        return;
+      }
+      if (!isRegularFile(file.path)) {
+        sendJson(res, 404, { ok: false, error: `File not found: ${file.name}` });
+        return;
+      }
+      rmSync(file.path, { force: true });
       sendJson(res, 200, { ok: true, name: project.name, file: file.name });
       return;
     }
