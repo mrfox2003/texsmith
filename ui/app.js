@@ -139,8 +139,11 @@ let fitMode = 'width';
 let renderToken = 0;
 
 function setStatus(text, tone = '') {
-  statusEl.textContent = text;
-  if (tone) {
+  const value = String(text || '').trim();
+  const isIdle = !value || value === 'Ready' || value === 'Ready.';
+  statusEl.textContent = isIdle ? '' : value;
+  statusEl.hidden = isIdle;
+  if (tone && !isIdle) {
     statusEl.dataset.tone = tone;
   } else {
     delete statusEl.dataset.tone;
