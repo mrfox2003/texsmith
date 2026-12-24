@@ -45,6 +45,15 @@ const TEXLIVE_PACKAGE_HINTS = new Map([
   ['wrapfig.sty', 'texlive-latex-extra'],
   ['multirow.sty', 'texlive-latex-extra'],
   ['makecell.sty', 'texlive-latex-extra'],
+  // texlive-science
+  ['algorithmic.sty', 'texlive-science'],
+  ['algorithm.sty', 'texlive-science'],
+  ['algpseudocode.sty', 'texlive-science'],
+  ['algorithm2e.sty', 'texlive-science'],
+  ['siunitx.sty', 'texlive-science'],
+  // texlive-publishers
+  ['ieeetran.cls', 'texlive-publishers'],
+  ['acmart.cls', 'texlive-publishers'],
   // texlive-bibtex-extra
   ['biblatex.sty', 'texlive-bibtex-extra'],
   // Engine-specific packages

@@ -14,7 +14,7 @@ Run `npm install` once to install the local PDF.js preview dependency.
 Install TeX Live once on Ubuntu/Debian:
 
 ```bash
-sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-bibtex-extra texlive-xetex texlive-luatex latexmk
+sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-science texlive-publishers texlive-bibtex-extra texlive-lang-english texlive-xetex texlive-luatex latexmk
 ```
 
 After installation, compiling works offline.
