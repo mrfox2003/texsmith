@@ -880,12 +880,12 @@ function runCommandAsync(command, args, { env, timeoutMs = 10 * 60_000, onOutput
 async function runWindowsTexInstall(env, { onProgress = () => {} } = {}) {
   const steps = [
     {
-      label: 'Installing MiKTeX (1/3)... Do not close TeXsmith.',
+      label: 'Installing MiKTeX (1/4)... Do not close TeXsmith.',
       pkg: 'MiKTeX.MiKTeX',
       args: ['install', '--id', 'MiKTeX.MiKTeX', '-e', '--accept-package-agreements', '--accept-source-agreements'],
     },
     {
-      label: 'Installing Strawberry Perl for latexmk (2/3)... Do not close TeXsmith.',
+      label: 'Installing Strawberry Perl for latexmk (2/4)... Do not close TeXsmith.',
       pkg: 'StrawberryPerl.StrawberryPerl',
       args: ['install', '--id', 'StrawberryPerl.StrawberryPerl', '-e', '--accept-package-agreements', '--accept-source-agreements'],
     },
@@ -910,17 +910,21 @@ async function runWindowsTexInstall(env, { onProgress = () => {} } = {}) {
     }
   }
 
+  const findMiktexTool = (exeName) => {
+    const candidates = [];
+    if (env.LOCALAPPDATA) {
+      candidates.push(path.join(env.LOCALAPPDATA, 'Programs', 'MiKTeX', 'miktex', 'bin', 'x64', `${exeName}.exe`));
+    }
+    if (env.ProgramFiles) {
+      candidates.push(path.join(env.ProgramFiles, 'MiKTeX', 'miktex', 'bin', 'x64', `${exeName}.exe`));
+    }
+    return candidates.find((candidate) => existsSync(candidate)) || exeName;
+  };
+
   // Enable silent on-the-fly installation for missing fonts, IEEEtran, algorithmic, etc.
-  const autoStep = 'Enabling automatic package & font installation (3/3)...';
+  const autoStep = 'Enabling automatic package & font installation (3/4)...';
   onProgress({ step: autoStep, output: [...outputs, `> ${autoStep}`].join('\n\n') });
-  const initexmfCandidates = [];
-  if (env.LOCALAPPDATA) {
-    initexmfCandidates.push(path.join(env.LOCALAPPDATA, 'Programs', 'MiKTeX', 'miktex', 'bin', 'x64', 'initexmf.exe'));
-  }
-  if (env.ProgramFiles) {
-    initexmfCandidates.push(path.join(env.ProgramFiles, 'MiKTeX', 'miktex', 'bin', 'x64', 'initexmf.exe'));
-  }
-  const initexmfCmd = initexmfCandidates.find((candidate) => existsSync(candidate)) || 'initexmf';
+  const initexmfCmd = findMiktexTool('initexmf');
   const autoInstallResult = await runCommandAsync(
     initexmfCmd,
     ['--set-config-value', '[MPM]AutoInstall=1'],
@@ -931,6 +935,29 @@ async function runWindowsTexInstall(env, { onProgress = () => {} } = {}) {
   } else {
     outputs.push(
       `> Note: Could not configure MiKTeX AutoInstall automatically (${autoInstallResult.output || `exit ${autoInstallResult.status}`}).\n  After restarting, open MiKTeX Console -> Settings -> set "Install missing packages on-the-fly" to "Yes".`,
+    );
+  }
+
+  // Basic MiKTeX does not always include latexmk until explicitly installed.
+  const latexmkStep = 'Installing latexmk package in MiKTeX (4/4)...';
+  onProgress({ step: latexmkStep, output: [...outputs, `> ${latexmkStep}`].join('\n\n') });
+  const miktexCmd = findMiktexTool('miktex');
+  const latexmkResult = await runCommandAsync(
+    miktexCmd,
+    ['packages', 'install', 'latexmk'],
+    {
+      env,
+      timeoutMs: 2 * 60_000,
+      onOutput: (chunk) => {
+        onProgress({ step: latexmkStep, output: [...outputs, `> miktex packages install latexmk\n${chunk}`].join('\n\n') });
+      },
+    },
+  );
+  if (latexmkResult.status === 0) {
+    outputs.push(`> Installed latexmk package in MiKTeX.\n${latexmkResult.output || ''}`.trim());
+  } else {
+    outputs.push(
+      `> Note: Could not install latexmk automatically (${latexmkResult.output || `exit ${latexmkResult.status}`}).\n  Run manually in PowerShell: miktex packages install latexmk`,
     );
   }
 
