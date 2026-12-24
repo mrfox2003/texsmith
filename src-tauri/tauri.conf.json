@@ -1,0 +1,37 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "TeXsmith",
+  "version": "0.1.0",
+  "identifier": "com.texsmith.desktop",
+  "build": {
+    "frontendDist": "../ui",
+    "devUrl": "http://127.0.0.1:4173",
+    "beforeDevCommand": "npm run prepare:tauri-runtime && node ui-server.mjs --desktop",
+    "beforeBuildCommand": "npm run build:editor"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../ui-server.mjs": "app/ui-server.mjs",
+      "../diagnostics.mjs": "app/diagnostics.mjs",
+      "../texbuild": "app/texbuild",
+      "../ui/": "app/ui/",
+      "../node_modules/fflate/": "app/node_modules/fflate/",
+      "../node_modules/pdfjs-dist/build/": "app/node_modules/pdfjs-dist/build/",
+      "binaries/node-runtime.exe": "binaries/node-runtime.exe"
+    }
+  }
+}

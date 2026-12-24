@@ -1,6 +1,8 @@
 projects/
 node_modules/
 ui/vendor/
+src-tauri/binaries/
+src-tauri/target/
 *.aux
 *.fdb_latexmk
 *.fls
