@@ -3678,7 +3678,7 @@ function initAppMenubar() {
         if (tauriCore && typeof tauriCore.invoke === 'function') {
           try {
             const update = await tauriCore.invoke('plugin:updater|check');
-            if (update && update.version && update.rid != null) {
+            if (update && update.version && update.rid != null && compareSemver(update.version, appVersion) > 0) {
               statusEl.textContent = '';
               statusEl.append(document.createTextNode(`Update available: v${update.version} — `));
               const installBtn = document.createElement('button');
@@ -3686,6 +3686,10 @@ function initAppMenubar() {
               installBtn.className = 'dep-btn';
               installBtn.textContent = 'Download & install';
               installBtn.addEventListener('click', async () => {
+                if (dirty) {
+                  const proceed = window.confirm('You have unsaved changes. Updating will restart TeXsmith — continue without saving?');
+                  if (!proceed) return;
+                }
                 installBtn.disabled = true;
                 checkBtn.disabled = true;
                 statusEl.textContent = `Downloading v${update.version}…`;
@@ -3745,10 +3749,17 @@ function initAppMenubar() {
             return;
           }
           const data = await res.json();
+          if (data.draft || data.prerelease) {
+            if (statusEl) statusEl.textContent = `You're up to date (v${appVersion}).`;
+            return;
+          }
           const latest = String(data.tag_name || '').replace(/^v/i, '');
-          if (latest && latest !== appVersion) {
+          const cmp = latest ? compareSemver(latest, appVersion) : 0;
+          if (cmp > 0) {
             const url = String(data.html_url || 'https://github.com/mrfox2003/texsmith/releases');
             setStatusLink(`Update available: v${latest} — `, 'Download', url);
+          } else if (cmp < 0) {
+            if (statusEl) statusEl.textContent = `You're on a newer version (v${appVersion}; latest release is v${latest}).`;
           } else {
             if (statusEl) statusEl.textContent = `You're up to date (v${appVersion}).`;
           }
@@ -4026,7 +4037,46 @@ function initExternalLinks() {
   });
 }
 
+function parseSemver(raw) {
+  const clean = String(raw || '').trim().replace(/^v/i, '');
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(clean);
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] ? match[4].split('.') : [],
+  };
+}
+
+function compareSemver(a, b) {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return 0;
+  for (const key of ['major', 'minor', 'patch']) {
+    if (pa[key] !== pb[key]) return pa[key] > pb[key] ? 1 : -1;
+  }
+  if (pa.prerelease.length === 0 && pb.prerelease.length === 0) return 0;
+  if (pa.prerelease.length === 0) return 1;
+  if (pb.prerelease.length === 0) return -1;
+  const len = Math.max(pa.prerelease.length, pb.prerelease.length);
+  for (let i = 0; i < len; i += 1) {
+    const ai = pa.prerelease[i];
+    const bi = pb.prerelease[i];
+    if (ai === undefined) return -1;
+    if (bi === undefined) return 1;
+    const an = /^\d+$/.test(ai);
+    const bn = /^\d+$/.test(bi);
+    if (an && bn && ai !== bi) return Number(ai) > Number(bn) ? 1 : -1;
+    if (an !== bn) return an ? -1 : 1;
+    if (ai !== bi) return ai > bi ? 1 : -1;
+  }
+  return 0;
+}
+
 function showStartupUpdateDialog({ version, currentVersion, nativeUpdate = null, downloadUrl = '' }) {
+  // Never interrupt an open modal (e.g. first-run setup or Dependencies) or an active compile.
+  if (compiling || saving || document.querySelector('dialog[open]')) return;
   const dialog = document.querySelector('#update-dialog');
   const titleEl = document.querySelector('#update-title');
   const copyEl = document.querySelector('#update-copy');
@@ -4048,6 +4098,10 @@ function showStartupUpdateDialog({ version, currentVersion, nativeUpdate = null,
   laterBtn.onclick = () => dialog.close();
   nowBtn.onclick = async () => {
     if (nativeUpdate && window.__TAURI__?.core?.invoke) {
+      if (dirty) {
+        const proceed = window.confirm('You have unsaved changes. Updating will restart TeXsmith — continue without saving?');
+        if (!proceed) return;
+      }
       const tauriCore = window.__TAURI__.core;
       const tauriProcess = window.__TAURI__.process;
       nowBtn.disabled = true;
@@ -4135,8 +4189,9 @@ async function checkForUpdatesOnStartup() {
     });
     if (!res.ok) return;
     const data = await res.json();
+    if (data.draft || data.prerelease) return;
     const latest = String(data.tag_name || '').replace(/^v/i, '');
-    if (latest && latest !== currentVersion) {
+    if (latest && compareSemver(latest, currentVersion) > 0) {
       showStartupUpdateDialog({
         version: latest,
         currentVersion,
