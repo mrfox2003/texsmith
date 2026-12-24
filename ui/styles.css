@@ -784,6 +784,25 @@ textarea {
   outline-offset: 2px;
 }
 
+.toolbar-issues-button {
+  position: relative;
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
+.issues-badge-corner {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 15px;
+  box-shadow: 0 0 0 1.5px #2f3a4c;
+}
+
 .pdf-control-group {
   display: flex;
   align-items: center;
