@@ -24,10 +24,10 @@ function createFixture(t) {
   mkdirSync(binDir, { recursive: true });
 
   writeFileSync(
-    path.join(binDir, 'latexmk'),
+    path.join(binDir, 'pdflatex'),
     `#!/bin/sh
 mkdir -p build
-if [ "\${FAKE_LATEXMK_FAIL:-0}" = "1" ]; then
+if [ "\${FAKE_TEX_FAIL:-0}" = "1" ]; then
   echo "! Undefined control sequence." >&2
   exit 1
 fi
@@ -35,7 +35,7 @@ printf '%%PDF-1.4 fake\\n' > build/main.pdf
 exit 0
 `,
   );
-  chmodSync(path.join(binDir, 'latexmk'), 0o755);
+  chmodSync(path.join(binDir, 'pdflatex'), 0o755);
 
   return {
     projectDir,
@@ -474,7 +474,7 @@ test('returns diagnostics on compile failure', async (t) => {
   const { projectDir, env } = createFixture(t);
   const baseUrl = await startServer(t, {
     projectDir,
-    env: { ...env, FAKE_LATEXMK_FAIL: '1' },
+    env: { ...env, FAKE_TEX_FAIL: '1' },
   });
 
   const response = await fetch(`${baseUrl}/api/compile`, {
@@ -516,10 +516,10 @@ test('times out a hung compile and releases the compile lock', async (t) => {
   const slowBin = mkdtempSync(path.join(tmpdir(), 'texsmith-slow-bin-'));
   t.after(() => rmSync(slowBin, { recursive: true, force: true }));
   writeFileSync(
-    path.join(slowBin, 'latexmk'),
+    path.join(slowBin, 'pdflatex'),
     '#!/bin/sh\nexec sleep 5\n',
   );
-  chmodSync(path.join(slowBin, 'latexmk'), 0o755);
+  chmodSync(path.join(slowBin, 'pdflatex'), 0o755);
 
   const baseUrl = await startServer(t, {
     projectDir,
@@ -552,10 +552,10 @@ test('rejects POST and PUT /api/project while compiling', async (t) => {
   const slowBin = mkdtempSync(path.join(tmpdir(), 'texsmith-lock-bin-'));
   t.after(() => rmSync(slowBin, { recursive: true, force: true }));
   writeFileSync(
-    path.join(slowBin, 'latexmk'),
+    path.join(slowBin, 'pdflatex'),
     '#!/bin/sh\nsleep 0.4\nmkdir -p build\nprintf "%%PDF-1.4\\n" > build/main.pdf\n',
   );
-  chmodSync(path.join(slowBin, 'latexmk'), 0o755);
+  chmodSync(path.join(slowBin, 'pdflatex'), 0o755);
 
   const baseUrl = await startServer(t, {
     projectDir,
@@ -872,7 +872,6 @@ test('reports installed compiler engines via GET /api/engines', async (t) => {
   const data = await (await fetch(`${baseUrl}/api/engines`)).json();
   assert.equal(data.ok, true);
   assert.deepEqual(data.engines, { pdflatex: true, xelatex: false, lualatex: false });
-  assert.equal(typeof data.latexmk, 'boolean');
   assert.equal(typeof data.platform, 'string');
   assert.equal(typeof data.canAutoInstall, 'boolean');
   assert.equal(typeof data.installCommand, 'string');

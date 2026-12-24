@@ -8,6 +8,7 @@ import { parseDiagnostics, texInstallationInstructions } from './diagnostics.mjs
 const BUILD_DIR = 'build';
 const MAIN_FILE = 'main.tex';
 const VALID_ENGINES = new Set(['pdflatex', 'xelatex', 'lualatex']);
+const MAX_PASSES = 3;
 const INSTALL_INSTRUCTIONS = texInstallationInstructions();
 
 const USAGE = `TeXsmith - offline LaTeX compiler
@@ -95,33 +96,23 @@ function projectPaths(root, entry = MAIN_FILE) {
   return {
     root,
     entry,
+    jobName,
     mainFile: path.join(root, entry),
     buildDir,
     pdfPath: path.join(buildDir, `${jobName}.pdf`),
     logPath: path.join(buildDir, `${jobName}.log`),
+    auxPath: path.join(buildDir, `${jobName}.aux`),
+    bcfPath: path.join(buildDir, `${jobName}.bcf`),
   };
 }
 
-function latexmkArgs(engine = 'pdflatex', entry = MAIN_FILE) {
-  const engineFlag = engine === 'xelatex'
-    ? '-xelatex'
-    : engine === 'lualatex'
-      ? '-lualatex'
-      : '-pdf';
-  const commandFlag = engine === 'xelatex'
-    ? '-xelatex=xelatex -no-shell-escape %O %S'
-    : engine === 'lualatex'
-      ? '-lualatex=lualatex -no-shell-escape %O %S'
-      : '-pdflatex=pdflatex -no-shell-escape %O %S';
-
+function engineArgs(entry = MAIN_FILE) {
   return [
-    engineFlag,
-    commandFlag,
-    '-f',
+    '-no-shell-escape',
     '-synctex=1',
     '-interaction=nonstopmode',
     '-file-line-error',
-    '-outdir=build',
+    '-output-directory=build',
     entry,
   ];
 }
@@ -148,20 +139,83 @@ function openPdf(pdfPath) {
   child.unref();
 }
 
-function collectDiagnostics(project, combinedOutput) {
-  let logText = '';
-  if (existsSync(project.logPath)) {
-    try {
-      logText = readFileSync(project.logPath, 'utf8');
-    } catch {
-      logText = '';
-    }
+function readTextIfExists(filePath) {
+  if (!existsSync(filePath)) return '';
+  try {
+    return readFileSync(filePath, 'utf8');
+  } catch {
+    return '';
   }
+}
+
+function collectDiagnostics(project, combinedOutput) {
+  const logText = readTextIfExists(project.logPath);
   const merged = [combinedOutput, logText].filter(Boolean).join('\n');
   return parseDiagnostics(merged, { projectDir: project.root });
 }
 
-function runLatexmk(project, { json = false, engine = 'pdflatex' } = {}) {
+function logNeedsRerun(logText) {
+  if (!logText) return false;
+  return (
+    /Rerun to get (?:cross-references|citations|the outlines|labels|page references)/i.test(logText) ||
+    /Label\(s\) may have changed/i.test(logText) ||
+    /No file .+\.(?:toc|lof|lot|bbl)\./i.test(logText) ||
+    /There were undefined references/i.test(logText) ||
+    /Citation .+ undefined/i.test(logText) ||
+    /Please rerun LaTeX/i.test(logText)
+  );
+}
+
+function auxNeedsBibtex(auxText) {
+  return /\\(?:bibdata|bibstyle)\s*\{/.test(auxText);
+}
+
+function runBibliography(project, { json = false, outputs = [] } = {}) {
+  const sep = path.delimiter;
+  const bibEnv = {
+    ...process.env,
+    shell_escape: 'f',
+    BIBINPUTS: [project.root, project.buildDir, process.env.BIBINPUTS || ''].join(sep),
+    BSTINPUTS: [project.root, process.env.BSTINPUTS || ''].join(sep),
+  };
+
+  if (existsSync(project.bcfPath)) {
+    const header = `------------\nRunning biber ${project.jobName}\n------------`;
+    if (!json) console.log(header);
+    const result = spawnSync('biber', ['--input-directory=build', '--output-directory=build', project.jobName], {
+      cwd: project.root,
+      stdio: json ? 'pipe' : 'inherit',
+      encoding: json ? 'utf8' : undefined,
+      env: bibEnv,
+    });
+    if (json) {
+      const chunk = [result.stdout ?? '', result.stderr ?? ''].filter(Boolean).join('\n').trim();
+      outputs.push([header, chunk].filter(Boolean).join('\n'));
+    }
+    return !result.error;
+  }
+
+  const auxText = readTextIfExists(project.auxPath);
+  if (auxNeedsBibtex(auxText)) {
+    const header = `------------\nRunning bibtex ${project.jobName}\n------------`;
+    if (!json) console.log(header);
+    const result = spawnSync('bibtex', [project.jobName], {
+      cwd: project.buildDir,
+      stdio: json ? 'pipe' : 'inherit',
+      encoding: json ? 'utf8' : undefined,
+      env: bibEnv,
+    });
+    if (json) {
+      const chunk = [result.stdout ?? '', result.stderr ?? ''].filter(Boolean).join('\n').trim();
+      outputs.push([header, chunk].filter(Boolean).join('\n'));
+    }
+    return !result.error;
+  }
+
+  return false;
+}
+
+function runDirectBuild(project, { json = false, engine = 'pdflatex' } = {}) {
   const startedAt = Date.now();
   try {
     mkdirSync(project.buildDir, { recursive: true });
@@ -183,41 +237,72 @@ function runLatexmk(project, { json = false, engine = 'pdflatex' } = {}) {
     return 2;
   }
 
-  const result = spawnSync('latexmk', latexmkArgs(engine, project.entry), {
-    cwd: project.root,
-    stdio: json ? 'pipe' : 'inherit',
-    encoding: json ? 'utf8' : undefined,
-    env: { ...process.env, shell_escape: 'f' },
-  });
-  const durationMs = Date.now() - startedAt;
-  const combinedOutput = json ? [result.stdout ?? '', result.stderr ?? ''].filter(Boolean).join('\n').trim() : '';
+  const outputs = [];
+  const env = { ...process.env, shell_escape: 'f' };
+  const args = engineArgs(project.entry);
+  let lastStatus = 0;
+  let bibRan = false;
 
-  if (result.error) {
-    const isMissing = result.error.code === 'ENOENT';
-    const message = isMissing
-      ? `texbuild: latexmk not found.\n${INSTALL_INSTRUCTIONS}`
-      : `texbuild: Failed to run latexmk: ${result.error.message}`;
+  for (let pass = 1; pass <= MAX_PASSES; pass += 1) {
+    const header = `------------\nPass ${pass}: ${engine} ${args.join(' ')}\n------------`;
+    if (!json) console.log(header);
+
+    const result = spawnSync(engine, args, {
+      cwd: project.root,
+      stdio: json ? 'pipe' : 'inherit',
+      encoding: json ? 'utf8' : undefined,
+      env,
+    });
+
     if (json) {
-      console.log(JSON.stringify({
-        ok: false,
-        exitCode: 2,
-        durationMs,
-        pdfPath: displayPath(project.pdfPath),
-        logPath: displayPath(project.logPath),
-        diagnostics: [{ severity: 'error', file: null, line: null, message, excerpt: '' }],
-        output: message,
-      }));
-    } else if (isMissing) {
-      console.error('texbuild: latexmk not found.');
-      console.error(INSTALL_INSTRUCTIONS);
-    } else {
-      console.error(`texbuild: Failed to run latexmk: ${result.error.message}`);
+      const chunk = [result.stdout ?? '', result.stderr ?? ''].filter(Boolean).join('\n').trim();
+      outputs.push([header, chunk].filter(Boolean).join('\n'));
     }
-    return 2;
+
+    if (result.error) {
+      const durationMs = Date.now() - startedAt;
+      const isMissing = result.error.code === 'ENOENT';
+      const message = isMissing
+        ? `texbuild: ${engine} not found.\n${INSTALL_INSTRUCTIONS}`
+        : `texbuild: Failed to run ${engine}: ${result.error.message}`;
+      if (json) {
+        console.log(JSON.stringify({
+          ok: false,
+          exitCode: 2,
+          durationMs,
+          pdfPath: displayPath(project.pdfPath),
+          logPath: displayPath(project.logPath),
+          diagnostics: [{ severity: 'error', file: null, line: null, message, excerpt: '' }],
+          output: message,
+        }));
+      } else if (isMissing) {
+        console.error(`texbuild: ${engine} not found.`);
+        console.error(INSTALL_INSTRUCTIONS);
+      } else {
+        console.error(`texbuild: Failed to run ${engine}: ${result.error.message}`);
+      }
+      return 2;
+    }
+
+    lastStatus = result.status ?? 1;
+
+    let ranBibThisPass = false;
+    if (!bibRan && pass < MAX_PASSES) {
+      ranBibThisPass = runBibliography(project, { json, outputs });
+      if (ranBibThisPass) bibRan = true;
+    }
+
+    const logText = readTextIfExists(project.logPath);
+    if (!ranBibThisPass && !logNeedsRerun(logText)) {
+      break;
+    }
   }
 
-  if (result.status !== 0) {
-    const exitCode = result.status || 1;
+  const durationMs = Date.now() - startedAt;
+  const combinedOutput = json ? outputs.join('\n\n').trim() : '';
+
+  if (lastStatus !== 0) {
+    const exitCode = lastStatus || 1;
     if (json) {
       console.log(JSON.stringify({
         ok: false,
@@ -229,14 +314,14 @@ function runLatexmk(project, { json = false, engine = 'pdflatex' } = {}) {
         output: combinedOutput,
       }));
     } else {
-      console.error(`\ntexbuild: Build failed (exit ${result.status ?? 'unknown'}).`);
+      console.error(`\ntexbuild: Build failed (exit ${exitCode}).`);
       console.error(`Log: ${displayPath(project.logPath)}`);
     }
     return exitCode;
   }
 
   if (!existsSync(project.pdfPath)) {
-    const message = `texbuild: latexmk succeeded but no PDF was created at ${displayPath(project.pdfPath)}`;
+    const message = `texbuild: ${engine} succeeded but no PDF was created at ${displayPath(project.pdfPath)}`;
     if (json) {
       console.log(JSON.stringify({
         ok: false,
@@ -311,7 +396,7 @@ function main(argv) {
     return 2;
   }
 
-  const status = runLatexmk(project, { json: options.json, engine: options.engine });
+  const status = runDirectBuild(project, { json: options.json, engine: options.engine });
   if (status === 0 && options.open) {
     openPdf(project.pdfPath);
   }

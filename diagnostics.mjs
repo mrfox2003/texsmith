@@ -13,7 +13,7 @@ const FILE_STACK_TOKEN_RE = /\(([^()\r\n]+?\.(?:tex|sty|cls|bib))\b/g;
 
 const MISSING_FILE_ERROR_RE = /File\s+[`']([^']+\.(?:sty|cls|def|fd|cfg))'\s+not found/i;
 const LINUX_TEX_INSTALL_COMMAND =
-  'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-science texlive-publishers texlive-bibtex-extra texlive-lang-english texlive-xetex texlive-luatex latexmk';
+  'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-science texlive-publishers texlive-bibtex-extra texlive-lang-english texlive-xetex texlive-luatex';
 
 const TEXLIVE_PACKAGE_HINTS = new Map([
   // texlive-fonts-extra
@@ -65,12 +65,12 @@ const TEXLIVE_PACKAGE_HINTS = new Map([
 
 export function texInstallationInstructions(platform = process.platform) {
   if (platform === 'win32') {
-    return 'Install MiKTeX or TeX Live and ensure latexmk is available on PATH.';
+    return 'Install MiKTeX or TeX Live and ensure pdflatex/xelatex is available on PATH.';
   }
   if (platform === 'linux') {
     return `Install TeX Live:\n  ${LINUX_TEX_INSTALL_COMMAND}`;
   }
-  return 'Install TeX Live and ensure latexmk is available on PATH.';
+  return 'Install TeX Live and ensure pdflatex/xelatex is available on PATH.';
 }
 
 function hintForMessage(message, platform) {

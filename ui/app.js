@@ -2900,6 +2900,7 @@ function renderTexSetupStatus(info) {
   if (!statusEl || !info) return;
 
   const e = info.engines || {};
+  const hasAnyEngine = Boolean(e.pdflatex || e.xelatex || e.lualatex);
   const pill = (name, ok) => `
     <div class="tex-tool-pill">
       <span class="tex-tool-name">${name}</span>
@@ -2907,7 +2908,6 @@ function renderTexSetupStatus(info) {
     </div>
   `;
   statusEl.innerHTML = [
-    pill('latexmk', info.latexmk),
     pill('pdfLaTeX', e.pdflatex),
     pill('XeLaTeX', e.xelatex),
     pill('LuaLaTeX', e.lualatex),
@@ -2920,12 +2920,12 @@ function renderTexSetupStatus(info) {
     cmdEl.textContent = info.installCommand || '';
   }
   if (installBtn) {
-    installBtn.hidden = !info.canAutoInstall || (Boolean(info.latexmk) && Boolean(e.pdflatex));
+    installBtn.hidden = !info.canAutoInstall || hasAnyEngine;
   }
   if (copyEl) {
     copyEl.textContent = info.canAutoInstall
-      ? 'TeXsmith needs MiKTeX and Strawberry Perl (for latexmk) to compile PDFs. You can install them automatically with winget or run the command below in PowerShell.'
-      : 'TeXsmith needs latexmk and pdfLaTeX on your PATH to compile PDFs. Run the command below in a terminal, then click Re-check.';
+      ? 'TeXsmith needs MiKTeX to compile PDFs. Install it automatically with winget or run the command below in PowerShell.'
+      : 'TeXsmith needs a LaTeX engine (pdfLaTeX, XeLaTeX, or LuaLaTeX) on your PATH to compile PDFs. Run the command below in a terminal, then click Re-check.';
   }
 }
 
@@ -2986,10 +2986,10 @@ function wireTexSetupDialog() {
   recheckBtn?.addEventListener('click', async () => {
     setMessage('Checking compiler tools...');
     const info = await initEngineAvailability({ openIfMissing: false });
-    if (info && info.latexmk && info.engines?.pdflatex) {
-      setMessage('All required compiler tools are ready!');
+    if (info && (info.engines?.pdflatex || info.engines?.xelatex || info.engines?.lualatex)) {
+      setMessage('LaTeX engine is ready!', 'success');
     } else {
-      setMessage('Still missing latexmk or pdfLaTeX. If you just installed MiKTeX, close and reopen TeXsmith so it picks up the new PATH.');
+      setMessage('No LaTeX engine found yet. If you just installed MiKTeX, close and reopen TeXsmith so it picks up the new PATH.');
     }
   });
 
@@ -3012,7 +3012,6 @@ function wireTexSetupDialog() {
           lastEngineInfo = {
             ...(lastEngineInfo || {}),
             engines: status.engines,
-            latexmk: Boolean(status.latexmk),
           };
           renderTexSetupStatus(lastEngineInfo);
         }
@@ -3040,7 +3039,7 @@ function wireTexSetupDialog() {
     installBtn.textContent = 'Installing...';
     if (recheckBtn) recheckBtn.disabled = true;
     setProgressVisible(true);
-    setMessage('Starting MiKTeX and Strawberry Perl installer... Do not close TeXsmith.');
+    setMessage('Starting MiKTeX installer... Do not close TeXsmith.');
     setInstallOutput('');
     try {
       const response = await fetch('/api/install-tex', { method: 'POST' });
@@ -3113,7 +3112,7 @@ async function initEngineAvailability({ openIfMissing = true } = {}) {
       settingsEngine.value = compileEngine;
     }
 
-    const missingRequired = data.latexmk === false || !engines.pdflatex;
+    const missingRequired = !engines.pdflatex && !engines.xelatex && !engines.lualatex;
     if (missingRequired && openIfMissing && !texSetupDismissed) {
       openTexSetupDialog(data);
     } else if (document.querySelector('#tex-setup-dialog')?.open) {
@@ -3349,8 +3348,8 @@ function initAppMenubar() {
           <p><code>pdfLaTeX</code> cannot render pasted Unicode subscripts or special symbols directly. Replace them with LaTeX math (for example <code>Tₘₐₓ</code> → <code>$T_{\\mathrm{max}}$</code>), or switch the engine in <strong>Recompile ▾</strong> to <strong>XeLaTeX</strong> / <strong>LuaLaTeX</strong>.</p>
         </details>
         <details class="faq-item">
-          <summary>latexmk or pdflatex not found</summary>
-          <p>Install MiKTeX + Strawberry Perl on Windows (via the first-run setup dialog) or TeX Live on Linux, then <strong>close and reopen TeXsmith</strong> so it picks up the updated <code>PATH</code>. On Basic MiKTeX, run <code>miktex packages install latexmk</code> if only <code>latexmk</code> is missing.</p>
+          <summary>No LaTeX engine found (pdflatex / xelatex)</summary>
+          <p>Install MiKTeX on Windows (via the first-run setup dialog) or TeX Live on Linux, then <strong>close and reopen TeXsmith</strong> so it picks up the updated <code>PATH</code>.</p>
         </details>
         <details class="faq-item">
           <summary>Missing .sty / .cls file (fontawesome5, IEEEtran, algorithmic)</summary>
@@ -3377,10 +3376,9 @@ function initAppMenubar() {
         const e = data.engines || {};
         const badge = (ok) => (ok ? '✓ Installed' : '✗ Missing');
         const label = data.canAutoInstall ? 'Windows setup (PowerShell):' : 'One-shot Ubuntu/Debian setup:';
-        const cmd = data.installCommand || 'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-bibtex-extra texlive-xetex texlive-luatex latexmk';
+        const cmd = data.installCommand || 'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-science texlive-publishers texlive-bibtex-extra texlive-lang-english texlive-xetex texlive-luatex';
         openHelp('Compiler & engines', `
           <div class="shortcut-grid">
-            <strong>latexmk</strong><span>${badge(data.latexmk)}</span>
             <strong>pdfLaTeX</strong><span>${badge(e.pdflatex)}</span>
             <strong>XeLaTeX</strong><span>${badge(e.xelatex)}</span>
             <strong>LuaLaTeX</strong><span>${badge(e.lualatex)}</span>

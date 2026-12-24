@@ -22,7 +22,8 @@ function createProject(t) {
 
   const projectDir = path.join(root, 'demo');
   const binDir = path.join(root, 'bin');
-  const argsFile = path.join(root, 'latexmk-args.txt');
+  const argsFile = path.join(root, 'engine-args.txt');
+  const logTraceFile = path.join(root, 'engine-trace.txt');
   mkdirSync(projectDir, { recursive: true });
   mkdirSync(binDir, { recursive: true });
 
@@ -31,28 +32,48 @@ function createProject(t) {
     '\\documentclass{article}\n\\begin{document}\nHello\n\\end{document}\n',
   );
 
-  writeFileSync(
-    path.join(binDir, 'latexmk'),
-    `#!/bin/sh
-printf '%s\\n' "$@" > "$FAKE_LATEXMK_ARGS"
+  const engineScript = (name) => `#!/bin/sh
+echo "${name}" >> "$FAKE_ENGINE_TRACE"
+printf '%s\\n' "$@" > "$FAKE_ENGINE_ARGS"
 mkdir -p build
-if [ "\${FAKE_LATEXMK_FAIL:-0}" = "1" ]; then
+if [ "\${FAKE_TEX_FAIL:-0}" = "1" ]; then
   echo "! Undefined control sequence." >&2
   exit 1
 fi
-printf '%%PDF-1.4 fake\\n' > build/main.pdf
+JOB="\${6%.tex}"
+if [ -z "$JOB" ]; then JOB="main"; fi
+if [ "\${FAKE_WITH_BIBTEX:-0}" = "1" ] && [ ! -f "build/$JOB.bbl" ]; then
+  printf '\\\\bibdata{refs}\\n\\\\bibstyle{plain}\\n' > "build/$JOB.aux"
+  printf 'LaTeX Warning: There were undefined references.\\n' > "build/$JOB.log"
+fi
+printf '%%PDF-1.4 fake\\n' > "build/$JOB.pdf"
+exit 0
+`;
+
+  for (const eng of ['pdflatex', 'xelatex', 'lualatex']) {
+    const p = path.join(binDir, eng);
+    writeFileSync(p, engineScript(eng));
+    chmodSync(p, 0o755);
+  }
+
+  writeFileSync(
+    path.join(binDir, 'bibtex'),
+    `#!/bin/sh
+echo "bibtex:$1" >> "$FAKE_ENGINE_TRACE"
+printf '%% fake bbl\\n' > "$1.bbl"
 exit 0
 `,
   );
-  chmodSync(path.join(binDir, 'latexmk'), 0o755);
+  chmodSync(path.join(binDir, 'bibtex'), 0o755);
 
   const env = {
     ...process.env,
     PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`,
-    FAKE_LATEXMK_ARGS: argsFile,
+    FAKE_ENGINE_ARGS: argsFile,
+    FAKE_ENGINE_TRACE: logTraceFile,
   };
 
-  return { projectDir, argsFile, env };
+  return { projectDir, argsFile, logTraceFile, env };
 }
 
 function runCli(args, { cwd = process.cwd(), env = process.env } = {}) {
@@ -71,7 +92,7 @@ test('shows help', () => {
   assert.match(result.stdout, /--clean/);
 });
 
-test('compiles a project with safe latexmk options', (t) => {
+test('compiles a project directly with safe engine options', (t) => {
   const { projectDir, argsFile, env } = createProject(t);
   const result = runCli([projectDir], { env });
 
@@ -81,20 +102,27 @@ test('compiles a project with safe latexmk options', (t) => {
 
   const args = readFileSync(argsFile, 'utf8').trim().split('\n');
   assert.deepEqual(args, [
-    '-pdf',
-    '-pdflatex=pdflatex -no-shell-escape %O %S',
-    '-f',
+    '-no-shell-escape',
     '-synctex=1',
     '-interaction=nonstopmode',
     '-file-line-error',
-    '-outdir=build',
+    '-output-directory=build',
     'main.tex',
   ]);
 });
 
+test('runs bibtex and reruns engine automatically for bibliography projects', (t) => {
+  const { projectDir, logTraceFile, env } = createProject(t);
+  const result = runCli([projectDir], { env: { ...env, FAKE_WITH_BIBTEX: '1' } });
+
+  assert.equal(result.status, 0, result.stderr);
+  const trace = readFileSync(logTraceFile, 'utf8').trim().split('\n');
+  assert.deepEqual(trace, ['pdflatex', 'bibtex:main', 'pdflatex', 'pdflatex']);
+});
+
 test('reports a failed build and log path', (t) => {
   const { projectDir, env } = createProject(t);
-  const result = runCli([projectDir], { env: { ...env, FAKE_LATEXMK_FAIL: '1' } });
+  const result = runCli([projectDir], { env: { ...env, FAKE_TEX_FAIL: '1' } });
 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Build failed/);
@@ -124,7 +152,7 @@ test('requires main.tex', (t) => {
   assert.match(result.stderr, /main\.tex not found/);
 });
 
-test('shows the TeX Live install hint when latexmk is missing', (t) => {
+test('shows the TeX Live install hint when compiler engine is missing', (t) => {
   const { projectDir } = createProject(t);
   const emptyBin = path.join(path.dirname(projectDir), 'empty-bin');
   mkdirSync(emptyBin);
@@ -134,7 +162,7 @@ test('shows the TeX Live install hint when latexmk is missing', (t) => {
   });
 
   assert.equal(result.status, 2);
-  assert.match(result.stderr, /latexmk not found/);
+  assert.match(result.stderr, /pdflatex not found/);
   assert.match(result.stderr, /texlive-latex-base/);
 });
 
@@ -160,7 +188,7 @@ test('outputs machine-readable JSON with --json on success', (t) => {
 
 test('outputs structured diagnostics with --json on failure', (t) => {
   const { projectDir, env } = createProject(t);
-  const result = runCli([projectDir, '--json'], { env: { ...env, FAKE_LATEXMK_FAIL: '1' } });
+  const result = runCli([projectDir, '--json'], { env: { ...env, FAKE_TEX_FAIL: '1' } });
 
   assert.equal(result.status, 1);
   const data = JSON.parse(result.stdout);
@@ -172,18 +200,18 @@ test('outputs structured diagnostics with --json on failure', (t) => {
 });
 
 test('supports xelatex and lualatex engines with -no-shell-escape', (t) => {
-  const { projectDir, argsFile, env } = createProject(t);
+  const { projectDir, argsFile, logTraceFile, env } = createProject(t);
   const xe = runCli([projectDir, '--engine', 'xelatex'], { env });
   assert.equal(xe.status, 0, xe.stderr);
   const xeArgs = readFileSync(argsFile, 'utf8').trim().split('\n');
-  assert.equal(xeArgs[0], '-xelatex');
-  assert.equal(xeArgs[1], '-xelatex=xelatex -no-shell-escape %O %S');
+  assert.equal(xeArgs[0], '-no-shell-escape');
+  assert.match(readFileSync(logTraceFile, 'utf8'), /xelatex/);
 
   const lua = runCli([projectDir, '--engine=lualatex'], { env });
   assert.equal(lua.status, 0, lua.stderr);
   const luaArgs = readFileSync(argsFile, 'utf8').trim().split('\n');
-  assert.equal(luaArgs[0], '-lualatex');
-  assert.equal(luaArgs[1], '-lualatex=lualatex -no-shell-escape %O %S');
+  assert.equal(luaArgs[0], '-no-shell-escape');
+  assert.match(readFileSync(logTraceFile, 'utf8'), /lualatex/);
 
   const bad = runCli([projectDir, '--engine', 'bogus'], { env });
   assert.equal(bad.status, 2);
@@ -194,18 +222,6 @@ test('supports custom --entry file without requiring main.tex', (t) => {
   const { projectDir, argsFile, env } = createProject(t);
   rmSync(path.join(projectDir, 'main.tex'));
   writeFileSync(path.join(projectDir, 'resume.tex'), '\\documentclass{article}\\begin{document}CV\\end{document}\n');
-
-  const binDir = path.dirname(argsFile) + '/bin';
-  writeFileSync(
-    path.join(binDir, 'latexmk'),
-    `#!/bin/sh
-printf '%s\\n' "$@" > "$FAKE_LATEXMK_ARGS"
-mkdir -p build
-printf '%%PDF-1.4 fake\\n' > build/resume.pdf
-exit 0
-`,
-  );
-  chmodSync(path.join(binDir, 'latexmk'), 0o755);
 
   const result = runCli([projectDir, '--entry', 'resume.tex'], { env });
   assert.equal(result.status, 0, result.stderr);

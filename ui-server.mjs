@@ -811,9 +811,9 @@ function checkEngineAvailable(engine, env) {
 }
 
 const WINDOWS_TEX_INSTALL_CMD =
-  'winget install --id MiKTeX.MiKTeX -e && winget install --id StrawberryPerl.StrawberryPerl -e';
+  'winget install --id MiKTeX.MiKTeX -e';
 const LINUX_TEX_INSTALL_CMD =
-  'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-science texlive-publishers texlive-bibtex-extra texlive-lang-english texlive-xetex texlive-luatex latexmk';
+  'sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-science texlive-publishers texlive-bibtex-extra texlive-lang-english texlive-xetex texlive-luatex';
 
 function readAppVersion() {
   for (const candidate of [
@@ -843,7 +843,7 @@ function texInstallInfo(platform = process.platform) {
       canAutoInstall: true,
       installCommand: WINDOWS_TEX_INSTALL_CMD,
       includesNote:
-        'Includes MiKTeX + Strawberry Perl (latexmk) with automatic on-the-fly package & font install enabled (covers IEEEtran, acmart, algorithmic, fontawesome5, biblatex, and extra fonts).',
+        'Installs MiKTeX with automatic on-the-fly package & font install enabled (covers IEEEtran, acmart, algorithmic, fontawesome5, biblatex, and extra fonts). No Strawberry Perl or latexmk required.',
     };
   }
   return {
@@ -851,7 +851,7 @@ function texInstallInfo(platform = process.platform) {
     canAutoInstall: false,
     installCommand: LINUX_TEX_INSTALL_CMD,
     includesNote:
-      'Includes latexmk, pdfLaTeX/XeLaTeX/LuaLaTeX, extra fonts (fontawesome5, etc.), IEEE/ACM formats (IEEEtran, acmart), science/algorithms (algorithmic, siunitx), biblatex, and TikZ.',
+      'Includes pdfLaTeX/XeLaTeX/LuaLaTeX, extra fonts (fontawesome5, etc.), IEEE/ACM formats (IEEEtran, acmart), science/algorithms (algorithmic, siunitx), biblatex, and TikZ.',
   };
 }
 
@@ -899,36 +899,27 @@ function runCommandAsync(command, args, { env, timeoutMs = 10 * 60_000, onOutput
 }
 
 async function runWindowsTexInstall(env, { onProgress = () => {} } = {}) {
-  const steps = [
-    {
-      label: 'Installing MiKTeX (1/4)... Do not close TeXsmith.',
-      pkg: 'MiKTeX.MiKTeX',
-      args: ['install', '--id', 'MiKTeX.MiKTeX', '-e', '--accept-package-agreements', '--accept-source-agreements'],
-    },
-    {
-      label: 'Installing Strawberry Perl for latexmk (2/4)... Do not close TeXsmith.',
-      pkg: 'StrawberryPerl.StrawberryPerl',
-      args: ['install', '--id', 'StrawberryPerl.StrawberryPerl', '-e', '--accept-package-agreements', '--accept-source-agreements'],
-    },
-  ];
   const outputs = [];
-  for (const step of steps) {
-    const header = `> winget ${step.args.join(' ')}\n`;
-    onProgress({ step: step.label, output: [...outputs, header].join('\n\n') });
-    const result = await runCommandAsync('winget', step.args, {
-      env,
-      onOutput: (chunk) => {
-        onProgress({ step: step.label, output: [...outputs, `${header}${chunk}`].join('\n\n') });
-      },
-    });
-    outputs.push(`${header}${result.output || '(no output)'}`);
-    if (result.status !== 0) {
-      return {
-        ok: false,
-        failedPackage: step.pkg,
-        output: outputs.join('\n\n'),
-      };
-    }
+  const step = {
+    label: 'Installing MiKTeX (1/2)... Do not close TeXsmith.',
+    pkg: 'MiKTeX.MiKTeX',
+    args: ['install', '--id', 'MiKTeX.MiKTeX', '-e', '--accept-package-agreements', '--accept-source-agreements'],
+  };
+  const header = `> winget ${step.args.join(' ')}\n`;
+  onProgress({ step: step.label, output: header });
+  const result = await runCommandAsync('winget', step.args, {
+    env,
+    onOutput: (chunk) => {
+      onProgress({ step: step.label, output: `${header}${chunk}` });
+    },
+  });
+  outputs.push(`${header}${result.output || '(no output)'}`);
+  if (result.status !== 0) {
+    return {
+      ok: false,
+      failedPackage: step.pkg,
+      output: outputs.join('\n\n'),
+    };
   }
 
   const findMiktexTool = (exeName) => {
@@ -943,7 +934,7 @@ async function runWindowsTexInstall(env, { onProgress = () => {} } = {}) {
   };
 
   // Enable silent on-the-fly installation for missing fonts, IEEEtran, algorithmic, etc.
-  const autoStep = 'Enabling automatic package & font installation (3/4)...';
+  const autoStep = 'Enabling automatic package & font installation (2/2)...';
   onProgress({ step: autoStep, output: [...outputs, `> ${autoStep}`].join('\n\n') });
   const initexmfCmd = findMiktexTool('initexmf');
   const autoInstallResult = await runCommandAsync(
@@ -956,29 +947,6 @@ async function runWindowsTexInstall(env, { onProgress = () => {} } = {}) {
   } else {
     outputs.push(
       `> Note: Could not configure MiKTeX AutoInstall automatically (${autoInstallResult.output || `exit ${autoInstallResult.status}`}).\n  After restarting, open MiKTeX Console -> Settings -> set "Install missing packages on-the-fly" to "Yes".`,
-    );
-  }
-
-  // Basic MiKTeX does not always include latexmk until explicitly installed.
-  const latexmkStep = 'Installing latexmk package in MiKTeX (4/4)...';
-  onProgress({ step: latexmkStep, output: [...outputs, `> ${latexmkStep}`].join('\n\n') });
-  const miktexCmd = findMiktexTool('miktex');
-  const latexmkResult = await runCommandAsync(
-    miktexCmd,
-    ['packages', 'install', 'latexmk'],
-    {
-      env,
-      timeoutMs: 2 * 60_000,
-      onOutput: (chunk) => {
-        onProgress({ step: latexmkStep, output: [...outputs, `> miktex packages install latexmk\n${chunk}`].join('\n\n') });
-      },
-    },
-  );
-  if (latexmkResult.status === 0) {
-    outputs.push(`> Installed latexmk package in MiKTeX.\n${latexmkResult.output || ''}`.trim());
-  } else {
-    outputs.push(
-      `> Note: Could not install latexmk automatically (${latexmkResult.output || `exit ${latexmkResult.status}`}).\n  Run manually in PowerShell: miktex packages install latexmk`,
     );
   }
 
@@ -1250,7 +1218,6 @@ export function createUiServer({
       sendJson(res, 200, {
         ok: true,
         engines: detectEngines(env),
-        latexmk: checkEngineAvailable('latexmk', env),
         ...texInstallInfo(process.platform),
       });
       return;
@@ -1260,7 +1227,6 @@ export function createUiServer({
       const payload = { ...texInstallState };
       if (!texInstallState.running) {
         payload.engines = detectEngines(env);
-        payload.latexmk = checkEngineAvailable('latexmk', env);
       }
       sendJson(res, 200, payload);
       return;
@@ -1284,7 +1250,7 @@ export function createUiServer({
       texInstallState = {
         running: true,
         ok: null,
-        step: 'Starting MiKTeX and Strawberry Perl installer...',
+        step: 'Starting MiKTeX installer...',
         output: '',
         error: null,
         needsRestart: false,
@@ -1299,7 +1265,7 @@ export function createUiServer({
       })
         .then((result) => {
           const engines = detectEngines(env);
-          const latexmk = checkEngineAvailable('latexmk', env);
+          const hasAnyEngine = Boolean(engines.pdflatex || engines.xelatex || engines.lualatex);
           texInstallState = {
             running: false,
             ok: result.ok,
@@ -1308,7 +1274,7 @@ export function createUiServer({
             error: result.ok
               ? null
               : `Failed while installing ${result.failedPackage}. You can run the command manually in PowerShell.`,
-            needsRestart: result.ok && (!latexmk || !engines.pdflatex),
+            needsRestart: result.ok && !hasAnyEngine,
           };
         })
         .catch((error) => {
