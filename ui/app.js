@@ -116,6 +116,7 @@ const expandedProjects = new Set();
 const expandedFolders = new Set();
 let currentProject = '';
 let currentFile = 'main.tex';
+let currentEntry = 'main.tex';
 let openTabs = [];
 let currentFileMtimeMs = null;
 let currentDiagnostics = [];
@@ -330,7 +331,7 @@ async function runAutoCompile() {
     const data = await request('/api/compile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project: targetProject, file: targetFile, source: snapshot, engine: compileEngine }),
+      body: JSON.stringify({ project: targetProject, file: targetFile, entry: currentEntry, source: snapshot, engine: compileEngine }),
     });
     if (targetProject !== currentProject) return;
     if (targetFile === currentFile && getEditorValue() === snapshot) {
@@ -678,7 +679,7 @@ async function loadPdf({ fitWidth = false } = {}) {
     showPdf(true);
 
     const loadingTask = pdfjsLib.getDocument({
-      url: `/api/pdf?project=${encodeURIComponent(currentProject)}&t=${Date.now()}`,
+      url: `/api/pdf?project=${encodeURIComponent(currentProject)}&entry=${encodeURIComponent(currentEntry)}&t=${Date.now()}`,
     });
     pdfLoadingTask = loadingTask;
     const nextDocument = await loadingTask.promise;
@@ -780,7 +781,7 @@ function buildFolderTree(files) {
   return root;
 }
 
-function appendFolderNodes(container, projectName, node, prefix = '', depth = 0) {
+function appendFolderNodes(container, projectName, node, prefix = '', depth = 0, texCount = 0) {
   const folderNames = [...node.folders.keys()].sort((a, b) => a.localeCompare(b));
   for (const folderName of folderNames) {
     const folderPath = prefix ? `${prefix}/${folderName}` : folderName;
@@ -802,7 +803,7 @@ function appendFolderNodes(container, projectName, node, prefix = '', depth = 0)
     container.appendChild(folderButton);
 
     if (expanded) {
-      appendFolderNodes(container, projectName, node.folders.get(folderName), folderPath, depth + 1);
+      appendFolderNodes(container, projectName, node.folders.get(folderName), folderPath, depth + 1, texCount);
     }
   }
 
@@ -823,12 +824,18 @@ function appendFolderNodes(container, projectName, node, prefix = '', depth = 0)
     if (active) fileButton.setAttribute('aria-current', 'true');
     fileRow.appendChild(fileButton);
 
-    if (fileEntry.path !== 'main.tex') {
-      const actions = document.createElement('div');
-      actions.className = 'tree-file-actions';
+    const isLastTex = fileEntry.path.endsWith('.tex') && texCount <= 1;
+    const actions = document.createElement('div');
+    actions.className = 'tree-file-actions';
+    if (!isLastTex) {
       actions.append(
         createTreeAction({ action: 'rename-file', project: projectName, file: fileEntry.path, label: `Rename ${fileEntry.path}`, icon: TREE_ICONS.rename }),
         createTreeAction({ action: 'delete-file', project: projectName, file: fileEntry.path, label: `Delete ${fileEntry.path}`, icon: TREE_ICONS.trash, danger: true }),
+      );
+      fileRow.appendChild(actions);
+    } else if (fileEntry.path !== 'main.tex') {
+      actions.append(
+        createTreeAction({ action: 'rename-file', project: projectName, file: fileEntry.path, label: `Rename ${fileEntry.path}`, icon: TREE_ICONS.rename }),
       );
       fileRow.appendChild(actions);
     }
@@ -884,7 +891,8 @@ function renderTree() {
         empty.textContent = 'No files';
         files.appendChild(empty);
       } else if (expanded) {
-        appendFolderNodes(files, project.name, buildFolderTree(project.files));
+        const texCount = project.files.filter((file) => file.endsWith('.tex')).length;
+        appendFolderNodes(files, project.name, buildFolderTree(project.files), '', 0, texCount);
       }
 
       projectRow.appendChild(files);
@@ -931,6 +939,7 @@ function setActiveDocument(data) {
   const prevProject = currentProject;
   currentProject = data.name;
   currentFile = data.file || 'main.tex';
+  currentEntry = data.entry || currentEntry || currentFile;
   currentFileMtimeMs = data.mtimeMs ?? null;
   if (prevProject !== currentProject) {
     openTabs = [currentFile];
@@ -975,11 +984,17 @@ function preferredProjectName() {
   return projects[0]?.name;
 }
 
-async function loadProject(projectName, fileName = 'main.tex') {
+async function loadProject(projectName, fileName) {
   clearAutoTimers();
+  const targetProjectObj = projects.find((item) => item.name === projectName);
+  const resolvedFile = fileName
+    || (targetProjectObj?.files.includes('main.tex')
+      ? 'main.tex'
+      : targetProjectObj?.files.find((f) => f.endsWith('.tex')))
+    || 'main.tex';
   const params = new URLSearchParams();
   if (projectName) params.set('project', projectName);
-  if (fileName) params.set('file', fileName);
+  if (resolvedFile) params.set('file', resolvedFile);
   setBusy(true);
   setStatus('Loading...', 'busy');
 
@@ -1213,7 +1228,7 @@ async function discardAndSwitch() {
 }
 
 async function savePdfFile() {
-  const projectQuery = `project=${encodeURIComponent(currentProject)}`;
+  const projectQuery = `project=${encodeURIComponent(currentProject)}&entry=${encodeURIComponent(currentEntry)}`;
   const downloadName = `${currentProject || 'main'}.pdf`;
 
   if (typeof window.showSaveFilePicker === 'function') {
@@ -1267,7 +1282,7 @@ async function savePdf() {
     const data = await request('/api/compile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project: currentProject, file: currentFile, source: getEditorValue(), engine: compileEngine }),
+      body: JSON.stringify({ project: currentProject, file: currentFile, entry: currentEntry, source: getEditorValue(), engine: compileEngine }),
     });
     setDirty(false);
     setOutput(data.output || (data.ok ? 'Compiled successfully.' : 'Compilation failed.'));
@@ -1317,7 +1332,7 @@ async function compileProject() {
     const data = await request('/api/compile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project: currentProject, file: currentFile, source: getEditorValue(), engine: compileEngine }),
+      body: JSON.stringify({ project: currentProject, file: currentFile, entry: currentEntry, source: getEditorValue(), engine: compileEngine }),
     });
     setDirty(false);
     setOutput(data.output || (data.ok ? 'Compiled successfully.' : 'Compilation failed.'));
@@ -1539,7 +1554,7 @@ projectUpload?.addEventListener('change', async () => {
     await request('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: projectName }),
+      body: JSON.stringify({ name: projectName, empty: true }),
     });
   } catch (error) {
     setStatus('Upload failed', 'error');
@@ -1580,9 +1595,8 @@ projectUpload?.addEventListener('change', async () => {
         });
       } else {
         const source = await file.text();
-        const method = relPath === 'main.tex' ? 'PUT' : 'POST';
         await request(`/api/project?project=${encodeURIComponent(projectName)}&file=${encodeURIComponent(relPath)}`, {
-          method,
+          method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ source }),
         });
@@ -1598,7 +1612,11 @@ projectUpload?.addEventListener('change', async () => {
     await loadProjects();
     expandedProjects.add(projectName);
     renderTree();
-    await requestSwitch({ project: projectName, file: 'main.tex' });
+    const uploadedProj = projects.find((item) => item.name === projectName);
+    const entryFile = uploadedProj?.files.includes('main.tex')
+      ? 'main.tex'
+      : uploadedProj?.files.find((f) => f.endsWith('.tex')) || 'main.tex';
+    await requestSwitch({ project: projectName, file: entryFile });
     const summary = `Uploaded ${uploaded} file${uploaded === 1 ? '' : 's'}, skipped ${skipped}.`;
     setOutput(errors.length ? `${summary}\n\nErrors:\n${errors.join('\n')}` : summary);
     setStatus(errors.length ? 'Uploaded with errors' : 'Project uploaded', errors.length ? 'error' : 'success');
@@ -2183,7 +2201,7 @@ async function synctexForward() {
   if (!currentProject || !editorApi) return;
   const line = editorApi.getCursorLine?.() || 1;
   try {
-    const params = new URLSearchParams({ project: currentProject, file: currentFile, line: String(line) });
+    const params = new URLSearchParams({ project: currentProject, file: currentFile, entry: currentEntry, line: String(line) });
     const data = await request(`/api/synctex/forward?${params}`);
     if (!pdfDocument) return;
     currentPage = Math.max(1, Math.min(pdfDocument.numPages, data.page));
@@ -2212,6 +2230,7 @@ async function synctexInverse(coords = null) {
   try {
     const params = new URLSearchParams({
       project: currentProject,
+      entry: currentEntry,
       page: String(target.page),
       x: String(Math.round(target.x * 10) / 10),
       y: String(Math.round(target.y * 10) / 10),
