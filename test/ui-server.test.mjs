@@ -428,7 +428,20 @@ test('compiles and serves the PDF', async (t) => {
   assert.equal(download.headers.get('content-disposition'), 'attachment; filename="main.pdf"');
 });
 
-test('returns compiler output on failure', async (t) => {
+test('downloads PDF using the selected project name', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const paperDir = path.join(projectsDir, 'my-paper');
+  mkdirSync(path.join(paperDir, 'build'), { recursive: true });
+  writeFileSync(path.join(paperDir, 'main.tex'), '\\documentclass{article}\\begin{document}Hi\\end{document}\n');
+  writeFileSync(path.join(paperDir, 'build', 'main.pdf'), '%PDF-1.4 paper\n');
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const download = await fetch(`${baseUrl}/api/pdf?project=my-paper&download=1`);
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('content-disposition'), 'attachment; filename="my-paper.pdf"');
+});
+
+test('returns diagnostics on compile failure', async (t) => {
   const { projectDir, env } = createFixture(t);
   const baseUrl = await startServer(t, {
     projectDir,
@@ -444,6 +457,107 @@ test('returns compiler output on failure', async (t) => {
   const data = await response.json();
   assert.equal(data.ok, false);
   assert.match(data.output, /Build failed/);
+  assert.ok(Array.isArray(data.diagnostics));
+  assert.equal(data.diagnostics.length, 1);
+  assert.equal(data.diagnostics[0].severity, 'error');
+  assert.match(data.diagnostics[0].message, /Undefined control sequence/);
+});
+
+test('cleans a project build directory via POST /api/clean', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const buildDir = path.join(projectDir, 'build');
+  mkdirSync(buildDir, { recursive: true });
+  writeFileSync(path.join(buildDir, 'main.pdf'), 'fake');
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const response = await fetch(`${baseUrl}/api/clean`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project: 'main' }),
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.hasPdf, false);
+  assert.equal(existsSync(buildDir), false);
+});
+
+test('times out a hung compile and releases the compile lock', async (t) => {
+  const { projectDir, env } = createFixture(t);
+  const slowBin = mkdtempSync(path.join(tmpdir(), 'texsmith-slow-bin-'));
+  t.after(() => rmSync(slowBin, { recursive: true, force: true }));
+  writeFileSync(
+    path.join(slowBin, 'latexmk'),
+    '#!/bin/sh\nexec sleep 5\n',
+  );
+  chmodSync(path.join(slowBin, 'latexmk'), 0o755);
+
+  const baseUrl = await startServer(t, {
+    projectDir,
+    env: { ...env, PATH: `${slowBin}${path.delimiter}${process.env.PATH ?? ''}` },
+    compileTimeoutMs: 150,
+  });
+
+  const first = await fetch(`${baseUrl}/api/compile`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: '\\documentclass{article}\\begin{document}Hi\\end{document}' }),
+  });
+  assert.equal(first.status, 200);
+  const data = await first.json();
+  assert.equal(data.ok, false);
+  assert.equal(data.timedOut, true);
+  assert.match(data.output, /timed out/i);
+
+  // Lock should be released after timeout.
+  const save = await fetch(`${baseUrl}/api/project`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: 'after timeout\n' }),
+  });
+  assert.equal(save.status, 200);
+});
+
+test('rejects POST and PUT /api/project while compiling', async (t) => {
+  const { projectDir, env } = createFixture(t);
+  const slowBin = mkdtempSync(path.join(tmpdir(), 'texsmith-lock-bin-'));
+  t.after(() => rmSync(slowBin, { recursive: true, force: true }));
+  writeFileSync(
+    path.join(slowBin, 'latexmk'),
+    '#!/bin/sh\nsleep 0.4\nmkdir -p build\nprintf "%%PDF-1.4\\n" > build/main.pdf\n',
+  );
+  chmodSync(path.join(slowBin, 'latexmk'), 0o755);
+
+  const baseUrl = await startServer(t, {
+    projectDir,
+    env: { ...env, PATH: `${slowBin}${path.delimiter}${process.env.PATH ?? ''}` },
+  });
+
+  const compilePromise = fetch(`${baseUrl}/api/compile`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: '\\documentclass{article}\\begin{document}Hi\\end{document}' }),
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  const putRes = await fetch(`${baseUrl}/api/project`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: 'concurrent write' }),
+  });
+  assert.equal(putRes.status, 409);
+
+  const postRes = await fetch(`${baseUrl}/api/project?project=main&file=extra.tex`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: 'concurrent create' }),
+  });
+  assert.equal(postRes.status, 409);
+
+  const compileRes = await compilePromise;
+  assert.equal(compileRes.status, 200);
+  assert.equal((await compileRes.json()).ok, true);
 });
 
 test('returns 404 before the first compile', async (t) => {

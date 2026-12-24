@@ -14,10 +14,12 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseDiagnostics } from './diagnostics.mjs';
 
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const HOST = '127.0.0.1';
 const DEFAULT_PORT = 4173;
+const DEFAULT_COMPILE_TIMEOUT_MS = 60_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_OUTPUT_CHARS = 200_000;
 const PDFJS_DIR = path.join(ROOT_DIR, 'node_modules', 'pdfjs-dist', 'build');
@@ -221,15 +223,58 @@ function ensureProject(projectDir) {
   return mainFile;
 }
 
-function runTexbuild({ projectDir, texbuildPath, env }) {
+function parseTimeoutMs(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_COMPILE_TIMEOUT_MS;
+}
+
+function collectProjectDiagnostics(projectDir, output) {
+  const logPath = path.join(projectDir, 'build', 'main.log');
+  let logText = '';
+  if (existsSync(logPath)) {
+    try {
+      logText = readFileSync(logPath, 'utf8');
+    } catch {
+      logText = '';
+    }
+  }
+  const merged = [output, logText].filter(Boolean).join('\n');
+  return parseDiagnostics(merged, { projectDir });
+}
+
+function safeDownloadFilename(projectName) {
+  const safe = String(projectName || 'main').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '');
+  return `${safe || 'main'}.pdf`;
+}
+
+function killProcessTree(child, signal) {
+  if (!child.pid) return;
+  if (process.platform !== 'win32') {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      // Fall through to direct child kill.
+    }
+  }
+  try {
+    child.kill(signal);
+  } catch {
+    // Process already exited.
+  }
+}
+
+function runTexbuild({ projectDir, texbuildPath, env, args = [], timeoutMs = DEFAULT_COMPILE_TIMEOUT_MS }) {
   return new Promise((resolve) => {
     const startedAt = Date.now();
-    const child = spawn(process.execPath, [texbuildPath, projectDir], {
+    const child = spawn(process.execPath, [texbuildPath, projectDir, ...args], {
       cwd: ROOT_DIR,
       env,
+      detached: process.platform !== 'win32',
     });
     let output = '';
     let settled = false;
+    let timedOut = false;
 
     const append = (chunk) => {
       output += chunk.toString('utf8');
@@ -238,11 +283,25 @@ function runTexbuild({ projectDir, texbuildPath, env }) {
       }
     };
 
+    const timer = timeoutMs > 0
+      ? setTimeout(() => {
+        if (settled) return;
+        timedOut = true;
+        append(Buffer.from(`\ntexsmith: Compile timed out after ${timeoutMs}ms.\n`));
+        killProcessTree(child, 'SIGTERM');
+        setTimeout(() => {
+          if (!settled) killProcessTree(child, 'SIGKILL');
+        }, 1000).unref();
+      }, timeoutMs)
+      : null;
+
     const finish = (ok) => {
       if (settled) return;
       settled = true;
+      if (timer) clearTimeout(timer);
       resolve({
         ok,
+        timedOut,
         output: output.trim(),
         durationMs: Date.now() - startedAt,
       });
@@ -254,7 +313,7 @@ function runTexbuild({ projectDir, texbuildPath, env }) {
       append(Buffer.from(`${error.message}\n`));
       finish(false);
     });
-    child.on('close', (code) => finish(code === 0));
+    child.on('close', (code) => finish(!timedOut && code === 0));
   });
 }
 
@@ -265,6 +324,7 @@ export function createUiServer({
   uiDir = path.join(ROOT_DIR, 'ui'),
   pdfjsDir = PDFJS_DIR,
   env = process.env,
+  compileTimeoutMs = parseTimeoutMs(env.TEXSMITH_COMPILE_TIMEOUT_MS),
 } = {}) {
   const resolvedProjectsDir = path.resolve(projectsDir);
   const resolvedProjectDir = path.resolve(projectDir);
@@ -409,6 +469,10 @@ export function createUiServer({
     }
 
     if (pathname === '/api/project' && method === 'POST') {
+      if (compiling) {
+        sendJson(res, 409, { ok: false, error: 'A compile is already running.' });
+        return;
+      }
       const project = resolveProject(url.searchParams.get('project'));
       const file = resolveFile(project.dir, url.searchParams.get('file'));
       if (!isRealDirectory(project.dir)) {
@@ -436,6 +500,10 @@ export function createUiServer({
     }
 
     if (pathname === '/api/project' && method === 'PUT') {
+      if (compiling) {
+        sendJson(res, 409, { ok: false, error: 'A compile is already running.' });
+        return;
+      }
       const project = resolveProject(url.searchParams.get('project'));
       const file = resolveFile(project.dir, url.searchParams.get('file'));
       const body = await readJsonBody(req);
@@ -506,9 +574,14 @@ export function createUiServer({
           projectDir: project.dir,
           texbuildPath: resolvedTexbuildPath,
           env,
+          timeoutMs: compileTimeoutMs,
         });
+        const diagnostics = result.timedOut
+          ? [{ severity: 'error', file: null, line: null, message: `Compile timed out after ${compileTimeoutMs}ms.`, excerpt: '' }]
+          : collectProjectDiagnostics(project.dir, result.output);
         sendJson(res, 200, {
           ...result,
+          diagnostics,
           name: project.name,
           file: file.name,
           hasPdf: existsSync(path.join(project.dir, 'build', 'main.pdf')),
@@ -516,6 +589,33 @@ export function createUiServer({
       } finally {
         compiling = false;
       }
+      return;
+    }
+
+    if (pathname === '/api/clean' && method === 'POST') {
+      if (compiling) {
+        sendJson(res, 409, { ok: false, error: 'A compile is already running.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const project = resolveProject(body.project);
+      if (!isRealDirectory(project.dir)) {
+        sendJson(res, 404, { ok: false, error: `Project not found: ${project.name}` });
+        return;
+      }
+      const result = await runTexbuild({
+        projectDir: project.dir,
+        texbuildPath: resolvedTexbuildPath,
+        env,
+        args: ['--clean'],
+        timeoutMs: compileTimeoutMs,
+      });
+      sendJson(res, result.ok ? 200 : 500, {
+        ok: result.ok,
+        output: result.output,
+        name: project.name,
+        hasPdf: existsSync(path.join(project.dir, 'build', 'main.pdf')),
+      });
       return;
     }
 
@@ -528,7 +628,7 @@ export function createUiServer({
       }
       const download = url.searchParams.get('download') === '1';
       sendFile(res, pdfPath, 'application/pdf', download
-        ? { 'Content-Disposition': 'attachment; filename="main.pdf"' }
+        ? { 'Content-Disposition': `attachment; filename="${safeDownloadFilename(project.name)}"` }
         : {});
       return;
     }
