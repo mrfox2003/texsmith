@@ -5,7 +5,7 @@ const dirtyIndicator = document.querySelector('#dirty-indicator');
 const saveButton = document.querySelector('#save-button');
 const downloadPdfButton = document.querySelector('#download-pdf-button');
 const COMPILE_PREFS_KEY = 'texsmith.compile.v1';
-let compileEngine = 'pdflatex';
+let compileEngine = 'xelatex';
 let autoCompileOnSave = false;
 try {
   const savedPrefs = JSON.parse(localStorage.getItem(COMPILE_PREFS_KEY) || 'null');
