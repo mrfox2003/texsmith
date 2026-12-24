@@ -254,6 +254,62 @@ textarea {
   cursor: row-resize;
 }
 
+.synctex-buttons {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  z-index: 6;
+}
+
+.synctex-btn {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #475569;
+  border-radius: 999px;
+  background: #1e293b;
+  color: #e2e8f0;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+  transition: background-color 0.12s ease, transform 0.08s ease;
+}
+
+.synctex-btn:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  transform: scale(1.06);
+}
+
+.synctex-btn:focus-visible {
+  outline: 2px solid #8bd3ff;
+  outline-offset: 2px;
+}
+
+.synctex-highlight {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22px;
+  background: rgba(20, 122, 61, 0.24);
+  border-top: 1px solid rgba(20, 122, 61, 0.55);
+  border-bottom: 1px solid rgba(20, 122, 61, 0.55);
+  pointer-events: none;
+  animation: synctex-pulse 1.4s ease-out forwards;
+}
+
+@keyframes synctex-pulse {
+  0% { opacity: 1; }
+  70% { opacity: 0.7; }
+  100% { opacity: 0; }
+}
+
 .workspace[data-layout="editor"] {
   grid-template-columns: var(--sidebar-width) 5px minmax(0, 1fr);
 }

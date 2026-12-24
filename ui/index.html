@@ -136,7 +136,16 @@
           <div id="editor-host" class="editor-host" aria-label="LaTeX source editor"></div>
         </section>
 
-        <div id="resizer-preview" class="resizer resizer-vertical" role="separator" aria-orientation="vertical" aria-label="Resize editor and preview panes"></div>
+        <div id="resizer-preview" class="resizer resizer-vertical" role="separator" aria-orientation="vertical" aria-label="Resize editor and preview panes">
+          <div class="synctex-buttons">
+            <button id="synctex-forward" class="synctex-btn" type="button" title="Jump from editor line to PDF" aria-label="Jump from editor line to PDF">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>
+            </button>
+            <button id="synctex-inverse" class="synctex-btn" type="button" title="Jump from PDF to editor line" aria-label="Jump from PDF to editor line">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></svg>
+            </button>
+          </div>
+        </div>
 
         <section class="pane preview-pane" aria-label="PDF preview">
           <div class="pdf-toolbar" role="toolbar" aria-label="PDF controls">

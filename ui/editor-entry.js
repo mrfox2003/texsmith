@@ -220,6 +220,9 @@ export function createLatexEditor(parent, { value = '', onChange, onSave, onComp
     focus() {
       view.focus();
     },
+    getCursorLine() {
+      return view.state.doc.lineAt(view.state.selection.main.head).number;
+    },
     undo() {
       undo(view);
       view.focus();

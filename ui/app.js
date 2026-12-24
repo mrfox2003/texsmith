@@ -2054,6 +2054,85 @@ function initLayoutSwitcher() {
   });
 }
 
+let lastSynctexClick = null;
+
+async function synctexForward() {
+  if (!currentProject || !editorApi) return;
+  const line = editorApi.getCursorLine?.() || 1;
+  try {
+    const params = new URLSearchParams({ project: currentProject, file: currentFile, line: String(line) });
+    const data = await request(`/api/synctex/forward?${params}`);
+    if (!pdfDocument) return;
+    currentPage = Math.max(1, Math.min(pdfDocument.numPages, data.page));
+    updatePdfControls();
+    scrollToPage(currentPage, 'smooth');
+    const slot = pdfPages.querySelector(`.pdf-page-slot[data-page="${currentPage}"]`);
+    if (slot) {
+      slot.querySelector('.synctex-highlight')?.remove();
+      const marker = document.createElement('div');
+      marker.className = 'synctex-highlight';
+      const yPx = Math.max(0, Math.min(slot.clientHeight - 22, (data.y || 0) * zoom));
+      marker.style.top = `${yPx}px`;
+      slot.appendChild(marker);
+      setTimeout(() => marker.remove(), 1500);
+    }
+    setStatus(`PDF page ${currentPage}`);
+  } catch (error) {
+    setStatus('SyncTeX failed', 'error');
+    setOutput(error.message);
+  }
+}
+
+async function synctexInverse(coords = null) {
+  if (!currentProject || !pdfDocument) return;
+  const target = coords || lastSynctexClick || { page: currentPage, x: 100, y: 200 };
+  try {
+    const params = new URLSearchParams({
+      project: currentProject,
+      page: String(target.page),
+      x: String(Math.round(target.x * 10) / 10),
+      y: String(Math.round(target.y * 10) / 10),
+    });
+    const data = await request(`/api/synctex/inverse?${params}`);
+    if (data.file === currentFile) {
+      jumpToEditorLine(data.line);
+    } else {
+      pendingJumpLine = data.line;
+      await requestSwitch({ project: currentProject, file: data.file });
+    }
+    setStatus(`${data.file}:${data.line}`);
+  } catch (error) {
+    setStatus('SyncTeX failed', 'error');
+    setOutput(error.message);
+  }
+}
+
+function initSynctexControls() {
+  const forwardBtn = document.querySelector('#synctex-forward');
+  const inverseBtn = document.querySelector('#synctex-inverse');
+  forwardBtn?.addEventListener('pointerdown', (event) => event.stopPropagation());
+  inverseBtn?.addEventListener('pointerdown', (event) => event.stopPropagation());
+  forwardBtn?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    synctexForward();
+  });
+  inverseBtn?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    synctexInverse();
+  });
+  pdfPages.addEventListener('dblclick', (event) => {
+    const slot = event.target.closest('.pdf-page-slot[data-page]');
+    if (!slot) return;
+    const rect = slot.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / zoom;
+    const y = (event.clientY - rect.top) / zoom;
+    const page = Number(slot.dataset.page);
+    lastSynctexClick = { page, x, y };
+    synctexInverse(lastSynctexClick);
+  });
+}
+
+initSynctexControls();
 initLayoutSwitcher();
 initCompileMenu();
 initResizers();
