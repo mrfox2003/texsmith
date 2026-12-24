@@ -13,12 +13,11 @@
     RMDir /r "$DOCUMENTS\TeXsmith"
   skip_texsmith_projects_prompt:
 
-  ; Optional clean uninstall of MiKTeX (and legacy Strawberry Perl, if present).
+  ; Optional clean uninstall of MiKTeX.
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 \
-    "Clean uninstall: also uninstall MiKTeX (and legacy Strawberry Perl, if installed)?$\n$\nChoose No if you use MiKTeX for other apps." \
+    "Clean uninstall: also uninstall MiKTeX?$\n$\nChoose No if you use MiKTeX for other apps." \
     IDNO skip_texsmith_deps_prompt
     nsExec::ExecToLog 'winget uninstall --id MiKTeX.MiKTeX -e --accept-source-agreements'
-    nsExec::ExecToLog 'winget uninstall --id StrawberryPerl.StrawberryPerl -e --accept-source-agreements'
   skip_texsmith_deps_prompt:
 
   skip_texsmith_uninstall_hooks:

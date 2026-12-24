@@ -898,7 +898,7 @@ function runCommandAsync(command, args, { env, timeoutMs = 10 * 60_000, onOutput
   });
 }
 
-async function runWindowsTexInstall(env, { onProgress = () => {} } = {}) {
+async function runWindowsTexInstall(env, { onProgress = () => { } } = {}) {
   const outputs = [];
   const step = {
     label: 'Installing MiKTeX (1/2)... Do not close TeXsmith.',
@@ -963,7 +963,6 @@ function detectEngines(env) {
 
 const MANAGED_WINDOWS_DEPS = new Map([
   ['miktex', { id: 'miktex', name: 'MiKTeX', wingetId: 'MiKTeX.MiKTeX', description: 'Windows LaTeX distribution (bundles pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, SyncTeX).' }],
-  ['strawberry-perl', { id: 'strawberry-perl', name: 'Strawberry Perl (legacy)', wingetId: 'StrawberryPerl.StrawberryPerl', description: 'No longer required by TeXsmith. Safe to uninstall.' }],
   ['biber', { id: 'biber', name: 'Biber', miktexPkg: 'biber', description: 'Modern biblatex bibliography processor.' }],
   ['biblatex', { id: 'biblatex', name: 'biblatex', miktexPkg: 'biblatex', description: 'Flexible bibliography & citation package.' }],
   ['fontawesome5', { id: 'fontawesome5', name: 'FontAwesome 5', miktexPkg: 'fontawesome5', description: 'Icons used by modern resumes & CVs.' }],
@@ -972,16 +971,6 @@ const MANAGED_WINDOWS_DEPS = new Map([
   ['algorithms', { id: 'algorithms', name: 'algorithms', miktexPkg: 'algorithms', description: 'algorithmic & algorithm environments.' }],
   ['moderncv', { id: 'moderncv', name: 'moderncv', miktexPkg: 'moderncv', description: 'Modern curriculum vitae / resume class.' }],
   ['pgf', { id: 'pgf', name: 'TikZ / PGF', miktexPkg: 'pgf', description: 'Vector diagrams, charts & plots.' }],
-  ['booktabs', { id: 'booktabs', name: 'booktabs', miktexPkg: 'booktabs', description: 'Publication-quality table rules.' }],
-  ['geometry', { id: 'geometry', name: 'geometry', miktexPkg: 'geometry', description: 'Flexible page margins & layout.' }],
-  ['hyperref', { id: 'hyperref', name: 'hyperref', miktexPkg: 'hyperref', description: 'Clickable links, PDF bookmarks & TOC.' }],
-  ['enumitem', { id: 'enumitem', name: 'enumitem', miktexPkg: 'enumitem', description: 'Customizable bullet & numbered lists.' }],
-  ['titlesec', { id: 'titlesec', name: 'titlesec', miktexPkg: 'titlesec', description: 'Custom section & chapter headings.' }],
-  ['siunitx', { id: 'siunitx', name: 'siunitx', miktexPkg: 'siunitx', description: 'SI units & aligned numeric tables.' }],
-  ['tcolorbox', { id: 'tcolorbox', name: 'tcolorbox', miktexPkg: 'tcolorbox', description: 'Colored callout boxes & frames.' }],
-  ['cleveref', { id: 'cleveref', name: 'cleveref', miktexPkg: 'cleveref', description: 'Smart automatic cross-references (\\cref).' }],
-  ['pgfplots', { id: 'pgfplots', name: 'pgfplots', miktexPkg: 'pgfplots', description: 'High-quality 2D/3D plots & graphs.' }],
-  ['listings', { id: 'listings', name: 'listings', miktexPkg: 'listings', description: 'Syntax-formatted source code blocks.' }],
 ]);
 
 function findMiktexTool(exeName, env) {
@@ -1013,9 +1002,6 @@ function detectWindowsPackageInstalled(id, env) {
     if (env.ProgramFiles) paths.push(path.join(env.ProgramFiles, 'MiKTeX', 'miktex', 'bin', 'x64', 'miktex.exe'));
     return paths.some((p) => existsSync(p)) || checkToolAvailable('pdflatex', env);
   }
-  if (id === 'strawberry-perl') {
-    return existsSync('C:\\Strawberry\\perl\\bin\\perl.exe') || checkToolAvailable('perl', env, ['-v']);
-  }
   return false;
 }
 
@@ -1030,16 +1016,6 @@ function checkMiktexPackageInstalled(pkgName, env) {
     algorithms: 'algorithmic.sty',
     moderncv: 'moderncv.cls',
     pgf: 'tikz.sty',
-    booktabs: 'booktabs.sty',
-    geometry: 'geometry.sty',
-    hyperref: 'hyperref.sty',
-    enumitem: 'enumitem.sty',
-    titlesec: 'titlesec.sty',
-    siunitx: 'siunitx.sty',
-    tcolorbox: 'tcolorbox.sty',
-    cleveref: 'cleveref.sty',
-    pgfplots: 'pgfplots.sty',
-    listings: 'listings.sty',
   };
   const file = probeFiles[pkgName];
   if (!file) return false;
@@ -1085,7 +1061,7 @@ function detectDependencies(env) {
   return { tools, managed };
 }
 
-async function runWindowsDependencyAction(dep, action, env, { onProgress = () => {} } = {}) {
+async function runWindowsDependencyAction(dep, action, env, { onProgress = () => { } } = {}) {
   const outputs = [];
   const runStep = async (stepLabel, cmd, args) => {
     const header = `> ${cmd} ${args.join(' ')}\n`;
@@ -1114,7 +1090,11 @@ async function runWindowsDependencyAction(dep, action, env, { onProgress = () =>
     }
     if (action === 'install' || action === 'reinstall') {
       const label = action === 'reinstall' ? `Installing ${dep.name} (2/2)...` : `Installing ${dep.name}...`;
-      const res = await runStep(label, miktexCmd, ['packages', 'install', dep.miktexPkg]);
+      let res = await runStep(label, miktexCmd, ['packages', 'install', dep.miktexPkg]);
+      if (res.status !== 0 && /unknown/i.test(res.output || '')) {
+        await runStep('Syncing MiKTeX package database...', miktexCmd, ['packages', 'update-package-database']);
+        res = await runStep(`Retrying ${dep.name} install...`, miktexCmd, ['packages', 'install', dep.miktexPkg]);
+      }
       return { ok: res.status === 0, output: outputs.join('\n\n') };
     }
     return { ok: false, output: `Unsupported action: ${action}` };
