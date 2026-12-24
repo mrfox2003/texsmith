@@ -221,10 +221,18 @@ function renderDiagnostics(items = []) {
 
       const loc = document.createElement('span');
       loc.className = 'issue-location';
-      if (item.file && item.line) loc.textContent = `${item.file}:${item.line}`;
-      else if (item.file) loc.textContent = item.file;
-      else if (item.line) loc.textContent = `line ${item.line}`;
-      else loc.textContent = '';
+      const displayFile = item.file ? item.file.split('/').pop() : '';
+      if (displayFile && item.line) {
+        loc.textContent = `${displayFile}:${item.line}`;
+        loc.title = `${item.file}:${item.line}`;
+      } else if (displayFile) {
+        loc.textContent = displayFile;
+        loc.title = item.file;
+      } else if (item.line) {
+        loc.textContent = `line ${item.line}`;
+      } else {
+        loc.textContent = '';
+      }
 
       const message = document.createElement('span');
       message.className = 'issue-message';

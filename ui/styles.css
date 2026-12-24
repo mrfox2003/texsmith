@@ -1698,13 +1698,15 @@ textarea {
 
 .issue-row {
   display: grid;
-  grid-template-columns: 64px minmax(88px, auto) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: baseline;
-  gap: 10px;
+  column-gap: 8px;
+  row-gap: 2px;
   width: 100%;
-  padding: 6px 8px;
+  padding: 7px 10px;
   border: 0;
-  border-radius: 5px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  border-radius: 4px;
   background: transparent;
   color: var(--output-text);
   font-family: var(--font-mono);
@@ -1719,13 +1721,14 @@ textarea {
 
 .issue-row:disabled {
   cursor: default;
-  opacity: 0.85;
+  opacity: 0.9;
 }
 
 .issue-severity {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .issue-row.is-error .issue-severity {
@@ -1742,21 +1745,28 @@ textarea {
 
 .issue-location {
   color: #94a3b8;
-  white-space: nowrap;
-}
-
-.issue-message {
-  min-width: 0;
+  font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.issue-message {
+  grid-column: 1 / -1;
+  min-width: 0;
+  line-height: 1.4;
+  white-space: normal;
+  word-break: break-word;
+}
+
 .issue-hint {
-  grid-column: 3;
+  grid-column: 1 / -1;
   color: #86efac;
   font-size: 11.5px;
+  line-height: 1.35;
   font-family: var(--font-mono);
+  white-space: normal;
+  word-break: break-word;
 }
 
 @media (max-width: 900px) {
