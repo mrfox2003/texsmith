@@ -90,9 +90,25 @@
                   <path d="m6 9 6 6 6-6" />
                 </svg>
               </button>
-              <span id="page-indicator" class="pdf-counter" aria-live="polite">1 / 1</span>
+              <span class="pdf-counter" aria-label="Current page">
+                <input id="page-input" class="pdf-page-input" type="text" inputmode="numeric" value="1" aria-label="Page number" disabled />
+                <span id="page-total">/ 1</span>
+              </span>
             </div>
             <div class="pdf-control-group" aria-label="Zoom controls">
+              <button id="fit-width" class="toolbar-icon-button" type="button" title="Fit width" aria-label="Fit width" disabled>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 12h16" />
+                  <path d="m8 8-4 4 4 4" />
+                  <path d="m16 8 4 4-4 4" />
+                </svg>
+              </button>
+              <button id="fit-page" class="toolbar-icon-button" type="button" title="Fit page" aria-label="Fit page" disabled>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="6" y="3" width="12" height="18" rx="1.5" />
+                  <path d="M9 8h6M9 12h6" />
+                </svg>
+              </button>
               <button id="zoom-out" class="toolbar-icon-button" type="button" title="Zoom out" aria-label="Zoom out" disabled>
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M5 12h14" />

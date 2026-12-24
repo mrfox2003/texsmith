@@ -17,7 +17,10 @@ const cleanButton = document.querySelector('#clean-button');
 const buildMeta = document.querySelector('#build-meta');
 const previewEmpty = document.querySelector('#preview-empty');
 const pdfPages = document.querySelector('#pdf-pages');
-const pageIndicator = document.querySelector('#page-indicator');
+const pageInput = document.querySelector('#page-input');
+const pageTotal = document.querySelector('#page-total');
+const fitWidthButton = document.querySelector('#fit-width');
+const fitPageButton = document.querySelector('#fit-page');
 const zoomIndicator = document.querySelector('#zoom-indicator');
 const prevPageButton = document.querySelector('#prev-page');
 const nextPageButton = document.querySelector('#next-page');
@@ -100,6 +103,7 @@ let pdfLoadingTask = null;
 let pdfDocument = null;
 let currentPage = 1;
 let zoom = 1;
+let fitMode = 'width';
 let renderToken = 0;
 
 function setStatus(text, tone = '') {
@@ -293,6 +297,11 @@ function getPdfjs() {
 
 function setPdfControlsEnabled(enabled) {
   const totalPages = pdfDocument?.numPages ?? 1;
+  pageInput.disabled = !enabled;
+  fitWidthButton.disabled = !enabled;
+  fitPageButton.disabled = !enabled;
+  fitWidthButton.classList.toggle('is-active', enabled && fitMode === 'width');
+  fitPageButton.classList.toggle('is-active', enabled && fitMode === 'page');
   prevPageButton.disabled = !enabled || currentPage <= 1;
   nextPageButton.disabled = !enabled || currentPage >= totalPages;
   zoomOutButton.disabled = !enabled || zoom <= MIN_ZOOM;
@@ -301,7 +310,10 @@ function setPdfControlsEnabled(enabled) {
 
 function updatePdfControls() {
   const totalPages = pdfDocument?.numPages ?? 1;
-  pageIndicator.textContent = `${currentPage} / ${totalPages}`;
+  if (document.activeElement !== pageInput) {
+    pageInput.value = String(currentPage);
+  }
+  pageTotal.textContent = `/ ${totalPages}`;
   zoomIndicator.textContent = `${Math.round(zoom * 100)}%`;
   setPdfControlsEnabled(Boolean(pdfDocument));
 }
@@ -323,10 +335,30 @@ function showPdf(hasPdf) {
   }
 }
 
-function fitScaleForPage(page) {
+function fitScaleForPage(page, mode = 'width') {
   const viewport = page.getViewport({ scale: 1 });
   const availableWidth = Math.max(200, pdfPages.clientWidth - 24);
+  if (mode === 'page') {
+    const availableHeight = Math.max(200, pdfPages.clientHeight - 32);
+    const scaleW = availableWidth / viewport.width;
+    const scaleH = availableHeight / viewport.height;
+    return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.min(scaleW, scaleH)));
+  }
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, availableWidth / viewport.width));
+}
+
+async function applyFitMode(mode) {
+  if (!pdfDocument) return;
+  fitMode = mode;
+  const page = await pdfDocument.getPage(Math.min(currentPage, pdfDocument.numPages));
+  const nextZoom = Math.round(fitScaleForPage(page, mode) * 100) / 100;
+  zoom = nextZoom;
+  updatePdfControls();
+  try {
+    await renderPdf();
+  } catch (error) {
+    setOutput(`Could not render PDF preview: ${error.message}`);
+  }
 }
 
 function scrollToPage(pageNumber, behavior = 'smooth') {
@@ -420,7 +452,12 @@ async function loadPdf({ fitWidth = false } = {}) {
     previousLoadingTask?.destroy().catch(() => {});
 
     const firstPage = await nextDocument.getPage(1);
-    zoom = fitWidth || !hadDocument ? fitScaleForPage(firstPage) : previousZoom;
+    if (fitWidth || !hadDocument) {
+      fitMode = fitMode || 'width';
+      zoom = fitScaleForPage(firstPage, fitMode);
+    } else {
+      zoom = previousZoom;
+    }
     currentPage = Math.max(1, Math.min(previousPage, nextDocument.numPages));
     updatePdfControls();
     await renderPdf();
@@ -446,6 +483,7 @@ async function zoomBy(delta) {
   if (!pdfDocument) return;
   const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round((zoom + delta) * 100) / 100));
   if (nextZoom === zoom) return;
+  fitMode = null;
   zoom = nextZoom;
   updatePdfControls();
   try {
@@ -1361,6 +1399,26 @@ fileUpload.addEventListener('change', async () => {
 });
 prevPageButton.addEventListener('click', () => goToPage(currentPage - 1));
 nextPageButton.addEventListener('click', () => goToPage(currentPage + 1));
+fitWidthButton.addEventListener('click', () => applyFitMode('width'));
+fitPageButton.addEventListener('click', () => applyFitMode('page'));
+pageInput.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  const parsed = Number.parseInt(pageInput.value, 10);
+  if (Number.isFinite(parsed)) goToPage(parsed);
+  else pageInput.value = String(currentPage);
+  pageInput.blur();
+});
+pageInput.addEventListener('blur', () => {
+  const parsed = Number.parseInt(pageInput.value, 10);
+  if (Number.isFinite(parsed) && parsed !== currentPage) goToPage(parsed);
+  else pageInput.value = String(currentPage);
+});
+pdfPages.addEventListener('wheel', (event) => {
+  if (!event.ctrlKey && !event.metaKey) return;
+  event.preventDefault();
+  zoomBy(event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP);
+}, { passive: false });
 zoomOutButton.addEventListener('click', () => zoomBy(-ZOOM_STEP));
 zoomInButton.addEventListener('click', () => zoomBy(ZOOM_STEP));
 pdfPages.addEventListener('scroll', updateCurrentPageFromScroll);

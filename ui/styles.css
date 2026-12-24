@@ -642,9 +642,10 @@ textarea {
 }
 
 .pdf-counter {
-  display: inline-grid;
-  place-items: center;
-  min-width: 42px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 48px;
   height: 30px;
   padding: 0 6px;
   border: 1px solid #d0d5dd;
@@ -654,6 +655,27 @@ textarea {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.pdf-page-input {
+  width: 28px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #ffffff;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.pdf-page-input:disabled {
+  opacity: 0.55;
+}
+
+.toolbar-icon-button.is-active {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
 }
 
 .pdf-zoom {
