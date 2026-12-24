@@ -2590,6 +2590,54 @@ function initDocumentFontSetting() {
   });
 }
 
+const ENGINE_INSTALL_HINTS = {
+  pdflatex: 'sudo apt install -y texlive-latex-base',
+  xelatex: 'sudo apt install -y texlive-xetex',
+  lualatex: 'sudo apt install -y texlive-luatex',
+};
+
+const ENGINE_LABELS = {
+  pdflatex: 'pdfLaTeX',
+  xelatex: 'XeLaTeX',
+  lualatex: 'LuaLaTeX',
+};
+
+async function initEngineAvailability() {
+  try {
+    const data = await request('/api/engines');
+    const engines = data?.engines;
+    if (!engines) return;
+
+    if (!engines[compileEngine] && engines.pdflatex) {
+      compileEngine = 'pdflatex';
+      saveCompilePrefs();
+    }
+
+    for (const btn of document.querySelectorAll('#compile-menu [data-engine]')) {
+      const name = btn.dataset.engine;
+      const available = Boolean(engines[name]);
+      btn.disabled = !available;
+      btn.textContent = available ? ENGINE_LABELS[name] : `${ENGINE_LABELS[name]} (not installed)`;
+      btn.title = available ? '' : `Install with: ${ENGINE_INSTALL_HINTS[name] || ''}`;
+      btn.setAttribute('aria-checked', String(name === compileEngine));
+    }
+
+    const settingsEngine = document.querySelector('#settings-engine');
+    if (settingsEngine) {
+      for (const opt of settingsEngine.options) {
+        const name = opt.value;
+        const available = Boolean(engines[name]);
+        opt.disabled = !available;
+        opt.textContent = available ? ENGINE_LABELS[name] : `${ENGINE_LABELS[name]} (not installed)`;
+      }
+      settingsEngine.value = compileEngine;
+    }
+  } catch {
+    // Keep defaults if /api/engines is unavailable.
+  }
+}
+
+initEngineAvailability();
 initDocumentFontSetting();
 initHistoryPanel();
 initSearchAndOutline();
