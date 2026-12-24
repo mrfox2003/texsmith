@@ -351,7 +351,7 @@ pub fn run() -> tauri::Result<()> {
                 url
             };
 
-            let mut window_builder =
+            let window_builder =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse()?))
                     .title("TeXsmith")
                     .inner_size(1440.0, 900.0)
@@ -359,9 +359,7 @@ pub fn run() -> tauri::Result<()> {
                     .resizable(true)
                     .decorations(false);
             #[cfg(windows)]
-            {
-                window_builder = window_builder.shadow(true);
-            }
+            let window_builder = window_builder.shadow(true);
             window_builder.build()?;
             Ok(())
         })
