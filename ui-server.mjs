@@ -333,6 +333,90 @@ function parseEngine(engine) {
   return engine;
 }
 
+const OUTLINE_COMMAND_RE = /\\(part|chapter|section|subsection|subsubsection|paragraph)\*?\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}/;
+const OUTLINE_LABEL_RE = /\\label\s*\{([^}]+)\}/;
+const OUTLINE_LEVELS = new Map([
+  ['part', 0],
+  ['chapter', 0],
+  ['section', 1],
+  ['subsection', 2],
+  ['subsubsection', 3],
+  ['paragraph', 4],
+]);
+const MAX_SEARCH_RESULTS = 200;
+
+function searchProjectFiles(projectDir, query, caseSensitive = false) {
+  const needle = caseSensitive ? query : query.toLowerCase();
+  const results = [];
+  for (const rel of listProjectFiles(projectDir)) {
+    if (!isAllowedTextFile(rel)) continue;
+    const fullPath = path.join(projectDir, rel);
+    let content = '';
+    try {
+      content = readFileSync(fullPath, 'utf8');
+    } catch {
+      continue;
+    }
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const hay = caseSensitive ? lines[i] : lines[i].toLowerCase();
+      if (hay.includes(needle)) {
+        results.push({
+          file: rel,
+          line: i + 1,
+          text: lines[i].trim().slice(0, 180),
+        });
+        if (results.length >= MAX_SEARCH_RESULTS) return results;
+      }
+    }
+  }
+  return results;
+}
+
+function extractProjectOutline(projectDir) {
+  const items = [];
+  for (const rel of listProjectFiles(projectDir)) {
+    if (!rel.endsWith('.tex')) continue;
+    const fullPath = path.join(projectDir, rel);
+    let content = '';
+    try {
+      content = readFileSync(fullPath, 'utf8');
+    } catch {
+      continue;
+    }
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const raw = lines[i];
+      const trimmed = raw.trim();
+      if (trimmed.startsWith('%')) continue;
+      const heading = OUTLINE_COMMAND_RE.exec(raw);
+      if (heading) {
+        items.push({
+          file: rel,
+          line: i + 1,
+          kind: 'heading',
+          command: heading[1],
+          level: OUTLINE_LEVELS.get(heading[1]) ?? 1,
+          title: heading[2].trim(),
+        });
+        continue;
+      }
+      const label = OUTLINE_LABEL_RE.exec(raw);
+      if (label) {
+        items.push({
+          file: rel,
+          line: i + 1,
+          kind: 'label',
+          command: 'label',
+          level: 3,
+          title: label[1].trim(),
+        });
+      }
+    }
+  }
+  return items;
+}
+
 function parseSynctexOutput(stdout, projectDir) {
   const result = {};
   for (const line of String(stdout || '').split(/\r?\n/)) {
@@ -878,6 +962,39 @@ export function createUiServer({
         output: result.output,
         name: project.name,
         hasPdf: existsSync(path.join(project.dir, 'build', 'main.pdf')),
+      });
+      return;
+    }
+
+    if (pathname === '/api/search' && method === 'GET') {
+      const project = resolveProject(url.searchParams.get('project'));
+      if (!isRealDirectory(project.dir)) {
+        sendJson(res, 404, { ok: false, error: `Project not found: ${project.name}` });
+        return;
+      }
+      const q = (url.searchParams.get('q') ?? '').trim();
+      if (!q) {
+        sendJson(res, 200, { ok: true, query: '', results: [] });
+        return;
+      }
+      const caseSensitive = url.searchParams.get('case') === '1';
+      sendJson(res, 200, {
+        ok: true,
+        query: q,
+        results: searchProjectFiles(project.dir, q, caseSensitive),
+      });
+      return;
+    }
+
+    if (pathname === '/api/outline' && method === 'GET') {
+      const project = resolveProject(url.searchParams.get('project'));
+      if (!isRealDirectory(project.dir)) {
+        sendJson(res, 404, { ok: false, error: `Project not found: ${project.name}` });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        items: extractProjectOutline(project.dir),
       });
       return;
     }

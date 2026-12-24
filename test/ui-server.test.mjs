@@ -760,3 +760,41 @@ exit 1
   const iData = await inverse.json();
   assert.deepEqual(iData, { ok: true, file: 'main.tex', line: 14 });
 });
+
+test('searches across project files and extracts outline headings/labels', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  mkdirSync(path.join(projectDir, 'sections'), { recursive: true });
+  writeFileSync(
+    path.join(projectDir, 'main.tex'),
+    '\\documentclass{article}\n\\begin{document}\n\\section{Introduction}\nHello quantum world.\n\\label{sec:intro}\n% \\section{Commented}\n\\end{document}\n',
+  );
+  writeFileSync(
+    path.join(projectDir, 'sections', 'methods.tex'),
+    '\\subsection{Quantum Setup}\nDetails here.\n',
+  );
+  writeFileSync(
+    path.join(projectDir, 'refs.bib'),
+    '@article{q1, title={Quantum Paper}}\n',
+  );
+
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const search = await (await fetch(`${baseUrl}/api/search?project=main&q=quantum`)).json();
+  assert.equal(search.ok, true);
+  assert.equal(search.results.length, 3);
+  assert.deepEqual(
+    search.results.map((r) => [r.file, r.line]),
+    [['main.tex', 4], ['refs.bib', 1], ['sections/methods.tex', 1]],
+  );
+
+  const outline = await (await fetch(`${baseUrl}/api/outline?project=main`)).json();
+  assert.equal(outline.ok, true);
+  assert.deepEqual(
+    outline.items.map((item) => [item.file, item.line, item.command, item.title]),
+    [
+      ['main.tex', 3, 'section', 'Introduction'],
+      ['main.tex', 5, 'label', 'sec:intro'],
+      ['sections/methods.tex', 1, 'subsection', 'Quantum Setup'],
+    ],
+  );
+});
