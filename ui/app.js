@@ -1823,11 +1823,12 @@ function initResizers() {
   };
 
   attachDrag(sidebarResizer, (dx, _dy, snap) => {
-    state.sidebarWidth = Math.max(150, Math.min(480, snap.sidebarWidth + dx));
+    const maxSidebar = Math.max(150, Math.min(480, workspaceEl.clientWidth - 460));
+    state.sidebarWidth = Math.max(150, Math.min(maxSidebar, snap.sidebarWidth + dx));
   });
 
   attachDrag(previewResizer, (dx, _dy, snap) => {
-    const available = Math.max(420, workspaceEl.clientWidth - state.sidebarWidth - 10);
+    const available = Math.max(400, workspaceEl.clientWidth - state.sidebarWidth - 52);
     const nextPx = snap.editorRatio * available + dx;
     state.editorRatio = Math.max(0.2, Math.min(0.8, nextPx / available));
   });
