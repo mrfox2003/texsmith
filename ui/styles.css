@@ -1887,6 +1887,19 @@ textarea {
   line-height: 1.45;
 }
 
+.tex-setup-message.is-success {
+  padding: 10px 12px;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  border-radius: 8px;
+  background: rgba(34, 197, 94, 0.12);
+  color: #16a34a;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .tex-setup-message.is-success {
+  color: #4ade80;
+}
+
 .tex-setup-progress {
   position: relative;
   height: 4px;

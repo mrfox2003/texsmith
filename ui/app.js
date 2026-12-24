@@ -2909,10 +2909,11 @@ function wireTexSetupDialog() {
   const progressEl = document.querySelector('#tex-setup-progress');
   const outputEl = document.querySelector('#tex-setup-output');
 
-  const setMessage = (text) => {
+  const setMessage = (text, kind = '') => {
     if (!messageEl) return;
     messageEl.hidden = !text;
     messageEl.textContent = text || '';
+    messageEl.classList.toggle('is-success', kind === 'success');
   };
 
   const setProgressVisible = (visible) => {
@@ -2982,10 +2983,15 @@ function wireTexSetupDialog() {
           renderTexSetupStatus(lastEngineInfo);
         }
         if (status.ok) {
+          installBtn.hidden = true;
+          if (closeBtn) closeBtn.textContent = 'Close';
+          const cmdWrap = dialog.querySelector('.tex-setup-cmd-wrap');
+          if (cmdWrap) cmdWrap.hidden = true;
           setMessage(
             status.needsRestart
-              ? 'Installation finished! Close and reopen TeXsmith so Windows updates PATH.'
-              : 'Installation finished! You can compile now.',
+              ? 'All installed! Please close and reopen TeXsmith to finish setup so Windows loads the new PATH.'
+              : 'All installed! You can compile PDFs now.',
+            'success',
           );
         } else {
           setMessage(status.error || 'Installation failed. Try running the command manually in PowerShell.');
