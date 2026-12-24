@@ -20,7 +20,7 @@ import { parseDiagnostics } from './diagnostics.mjs';
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const HOST = '127.0.0.1';
 const DEFAULT_PORT = 4173;
-const DEFAULT_COMPILE_TIMEOUT_MS = 60_000;
+const DEFAULT_COMPILE_TIMEOUT_MS = 180_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_ASSET_BYTES = 15 * 1024 * 1024;
 const MAX_ZIP_BYTES = 25 * 1024 * 1024;
@@ -1068,7 +1068,7 @@ function killProcessTree(child, signal) {
   }
 }
 
-function runTexbuild({ projectDir, texbuildPath, env, args = [], timeoutMs = DEFAULT_COMPILE_TIMEOUT_MS }) {
+function runTexbuild({ projectDir, texbuildPath, env, args = [], timeoutMs = DEFAULT_COMPILE_TIMEOUT_MS, onOutput = null }) {
   return new Promise((resolve) => {
     const startedAt = Date.now();
     const child = spawn(process.execPath, [texbuildPath, projectDir, ...args], {
@@ -1085,6 +1085,9 @@ function runTexbuild({ projectDir, texbuildPath, env, args = [], timeoutMs = DEF
       output += chunk.toString('utf8');
       if (output.length > MAX_OUTPUT_CHARS) {
         output = output.slice(-MAX_OUTPUT_CHARS);
+      }
+      if (typeof onOutput === 'function') {
+        onOutput(output);
       }
     };
 
@@ -1140,6 +1143,8 @@ export function createUiServer({
   const resolvedPdfjsDir = path.resolve(pdfjsDir);
   const defaultProjectName = path.basename(resolvedProjectDir);
   let compiling = false;
+  let liveCompileOutput = '';
+  let liveCompileStartedAt = 0;
   let installingTex = false;
   let texInstallState = {
     running: false,
@@ -1693,6 +1698,16 @@ export function createUiServer({
       return;
     }
 
+    if (pathname === '/api/compile/status' && method === 'GET') {
+      sendJson(res, 200, {
+        ok: true,
+        compiling,
+        output: liveCompileOutput,
+        elapsedMs: compiling && liveCompileStartedAt > 0 ? Date.now() - liveCompileStartedAt : 0,
+      });
+      return;
+    }
+
     if (pathname === '/api/compile' && method === 'POST') {
       if (compiling) {
         const message = 'A compile is already running.';
@@ -1701,6 +1716,8 @@ export function createUiServer({
       }
 
       compiling = true;
+      liveCompileOutput = '';
+      liveCompileStartedAt = Date.now();
       try {
         const body = await readJsonBody(req);
         const project = resolveProject(body.project);
@@ -1724,6 +1741,9 @@ export function createUiServer({
           env,
           args,
           timeoutMs: compileTimeoutMs,
+          onOutput: (text) => {
+            liveCompileOutput = text;
+          },
         });
         const diagnostics = result.timedOut
           ? [{ severity: 'error', file: null, line: null, message: `Compile timed out after ${compileTimeoutMs}ms.`, excerpt: '' }]

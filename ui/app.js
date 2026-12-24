@@ -1347,13 +1347,41 @@ async function savePdfFile() {
   return 'downloaded';
 }
 
+function startLiveCompilePoll() {
+  let stopped = false;
+  const poll = async () => {
+    if (stopped) return;
+    try {
+      const response = await fetch('/api/compile/status', { cache: 'no-store' });
+      if (!response.ok || stopped) return;
+      const status = await response.json();
+      if (stopped || !status.compiling) return;
+      if (status.elapsedMs > 0) {
+        buildMeta.textContent = `${(status.elapsedMs / 1000).toFixed(1)}s`;
+        buildMeta.hidden = false;
+      }
+      if (status.output) {
+        setOutput(status.output);
+      }
+    } catch {
+      // Ignore transient poll errors.
+    }
+  };
+  const timer = setInterval(poll, 500);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
+}
+
 async function savePdf() {
   if (!currentProject || saving || compiling) return;
   saving = true;
   setBusy(true);
   setStatus('Compiling...', 'busy');
-  setOutput(currentFile === 'main.tex' ? 'Compiling main.tex...' : `Saving ${currentFile} and compiling main.tex...`);
+  setOutput(currentFile === (currentEntry || currentFile) ? `Compiling ${currentEntry || currentFile}...` : `Saving ${currentFile} and compiling ${currentEntry}...`);
   buildMeta.textContent = '';
+  const stopPoll = startLiveCompilePoll();
 
   try {
     const data = await request('/api/compile', {
@@ -1361,6 +1389,7 @@ async function savePdf() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ project: currentProject, file: currentFile, entry: currentEntry, source: getEditorValue(), engine: compileEngine }),
     });
+    stopPoll();
     setDirty(false);
     setOutput(data.output || (data.ok ? 'Compiled successfully.' : 'Compilation failed.'));
     renderDiagnostics(data.diagnostics);
@@ -1392,6 +1421,7 @@ async function savePdf() {
     setStatus('Save failed', 'error');
     setOutput(error.message);
   } finally {
+    stopPoll();
     saving = false;
     setBusy(false);
   }
@@ -1402,8 +1432,9 @@ async function compileProject() {
   compiling = true;
   setBusy(true);
   setStatus('Compiling...', 'busy');
-  setOutput(currentFile === 'main.tex' ? 'Compiling main.tex...' : `Saving ${currentFile} and compiling main.tex...`);
+  setOutput(currentFile === (currentEntry || currentFile) ? `Compiling ${currentEntry || currentFile}...` : `Saving ${currentFile} and compiling ${currentEntry}...`);
   buildMeta.textContent = '';
+  const stopPoll = startLiveCompilePoll();
 
   try {
     const data = await request('/api/compile', {
@@ -1411,6 +1442,7 @@ async function compileProject() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ project: currentProject, file: currentFile, entry: currentEntry, source: getEditorValue(), engine: compileEngine }),
     });
+    stopPoll();
     setDirty(false);
     setOutput(data.output || (data.ok ? 'Compiled successfully.' : 'Compilation failed.'));
     renderDiagnostics(data.diagnostics);
@@ -1432,6 +1464,7 @@ async function compileProject() {
     setStatus('Compile failed', 'error');
     setOutput(error.message);
   } finally {
+    stopPoll();
     compiling = false;
     setBusy(false);
   }
