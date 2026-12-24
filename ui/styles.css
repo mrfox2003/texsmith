@@ -752,17 +752,27 @@ textarea {
 .tree-project-button {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   flex: 1;
   min-width: 0;
-  padding: 5px 4px 5px 10px;
+  padding: 6px 4px 6px 8px;
   border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   text-align: left;
   cursor: pointer;
+}
+
+.tree-project-row {
+  margin-top: 2px;
+}
+
+.tree-project-button.is-active {
+  color: var(--accent);
 }
 
 .tree-project-actions {
@@ -836,11 +846,24 @@ textarea {
   font-weight: 600;
 }
 
+.tree-item-icon {
+  flex: 0 0 auto;
+  color: var(--muted);
+  opacity: 0.85;
+}
+
+.tree-file-row.is-active .tree-item-icon {
+  color: var(--accent);
+  opacity: 1;
+}
+
 .tree-file {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex: 1;
   min-width: 0;
-  padding: 4px 4px 4px 28px;
+  padding: 4px 4px 4px 26px;
   border: 0;
   background: transparent;
   color: var(--text);
@@ -848,9 +871,28 @@ textarea {
   font-size: 13px;
   text-align: left;
   cursor: pointer;
+}
+
+.tree-file-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tree-file-row.is-active {
+  position: relative;
+}
+
+.tree-file-row.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--accent);
 }
 
 .tree-project-button:focus-visible,
