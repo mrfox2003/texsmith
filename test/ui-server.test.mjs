@@ -921,3 +921,39 @@ test('renames and deletes whole folders while protecting the last .tex file', as
   assert.equal(blocked.status, 400);
   assert.equal(existsSync(path.join(projectDir, 'only', 'paper.tex')), true);
 });
+
+test('imports a ZIP archive as a new project safely', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const zipPath = path.join(path.dirname(projectsDir), 'sample.zip');
+  const { spawnSync } = await import('node:child_process');
+  const mk = spawnSync('python3', [
+    '-c',
+    `import zipfile, sys
+with zipfile.ZipFile(sys.argv[1], 'w') as zf:
+    zf.writestr('paper/resume.tex', '\\\\documentclass{article}\\\\begin{document}Hi\\\\end{document}\\n')
+    zf.writestr('paper/sections/intro.tex', '\\\\section{Intro}\\n')
+    zf.writestr('paper/build/stale.pdf', 'ignore')
+    zf.writestr('../escape.tex', 'bad')
+    zf.writestr('__MACOSX/._resume.tex', 'bad')
+`,
+    zipPath,
+  ], { encoding: 'utf8' });
+  assert.equal(mk.status, 0, mk.stderr);
+
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+  const zipBytes = readFileSync(zipPath);
+
+  const res = await fetch(`${baseUrl}/api/import-zip?project=from-zip`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/zip' },
+    body: zipBytes,
+  });
+  assert.equal(res.status, 201);
+  const data = await res.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.uploaded, 2);
+  assert.ok(data.skipped >= 2);
+  assert.deepEqual(data.project.files, ['resume.tex', 'sections/intro.tex']);
+  assert.equal(existsSync(path.join(projectsDir, 'from-zip', 'main.tex')), false);
+  assert.equal(existsSync(path.join(projectsDir, 'escape.tex')), false);
+});

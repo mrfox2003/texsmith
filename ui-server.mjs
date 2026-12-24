@@ -22,6 +22,7 @@ const DEFAULT_PORT = 4173;
 const DEFAULT_COMPILE_TIMEOUT_MS = 60_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_ASSET_BYTES = 15 * 1024 * 1024;
+const MAX_ZIP_BYTES = 25 * 1024 * 1024;
 const MAX_OUTPUT_CHARS = 200_000;
 const PDFJS_DIR = path.join(ROOT_DIR, 'node_modules', 'pdfjs-dist', 'build');
 
@@ -188,6 +189,97 @@ function isAllowedTextFile(name) {
 
 function isAllowedAssetFile(name) {
   return ASSET_MIME_TYPES.has(fileExtension(name));
+}
+
+const ZIP_EXTRACT_SCRIPT = `
+import json, os, pathlib, sys, zipfile
+
+zip_path, dest_dir = sys.argv[1], sys.argv[2]
+allowed_exts = set(json.loads(sys.argv[3]))
+max_total = int(sys.argv[4])
+
+dest = pathlib.Path(dest_dir).resolve()
+uploaded = 0
+skipped = 0
+total_bytes = 0
+
+def is_safe_parts(parts):
+    if not parts:
+        return False
+    if parts[0] in ("build", "__MACOSX"):
+        return False
+    for seg in parts:
+        if not seg or seg in (".", "..") or seg.startswith(".") or "\\\\" in seg or "\\x00" in seg:
+            return False
+    return True
+
+with zipfile.ZipFile(zip_path, "r") as zf:
+    infos = [i for i in zf.infolist() if not i.is_dir()]
+    # Detect a single common top-level directory across valid entries.
+    first_segs = set()
+    for i in infos:
+        p = i.filename.replace("\\\\", "/").strip("/")
+        segs = [s for s in p.split("/") if s]
+        if segs and segs[0] != "__MACOSX" and not segs[0].startswith("."):
+            first_segs.add(segs[0])
+    strip_root = len(first_segs) == 1 and all("/" in i.filename.replace("\\\\", "/").strip("/") for i in infos if not i.filename.startswith("__MACOSX"))
+
+    for info in infos:
+        # Reject symlinks (Unix mode S_IFLNK)
+        if (info.external_attr >> 16) & 0o170000 == 0o120000:
+            skipped += 1
+            continue
+        raw_name = info.filename.replace("\\\\", "/").strip("/")
+        raw_parts = [s for s in raw_name.split("/") if s]
+        if not is_safe_parts(raw_parts):
+            skipped += 1
+            continue
+        parts = raw_parts[1:] if (strip_root and len(raw_parts) > 1) else raw_parts
+        if not is_safe_parts(parts):
+            skipped += 1
+            continue
+        ext = os.path.splitext(parts[-1])[1].lower()
+        if ext not in allowed_exts:
+            skipped += 1
+            continue
+        if total_bytes + info.file_size > max_total:
+            raise ValueError("ZIP expands beyond the 50 MB safety limit")
+        target = (dest / pathlib.Path(*parts)).resolve()
+        if dest not in target.parents:
+            skipped += 1
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        data = zf.read(info)
+        total_bytes += len(data)
+        if total_bytes > max_total:
+            raise ValueError("ZIP expands beyond the 50 MB safety limit")
+        target.write_bytes(data)
+        uploaded += 1
+
+print(json.dumps({"uploaded": uploaded, "skipped": skipped}))
+`;
+
+function extractZipToProject(zipBuffer, targetDir, env) {
+  const tempZip = path.join(path.dirname(targetDir), `.upload-${process.pid}-${Date.now()}.zip`);
+  const allowedExts = [...TEXT_EXTENSIONS, ...ASSET_MIME_TYPES.keys()];
+  try {
+    writeFileSync(tempZip, zipBuffer);
+    mkdirSync(targetDir, { recursive: true });
+    const proc = spawnSync(
+      'python3',
+      ['-c', ZIP_EXTRACT_SCRIPT, tempZip, targetDir, JSON.stringify(allowedExts), String(50 * 1024 * 1024)],
+      { env, encoding: 'utf8', timeout: 15_000 },
+    );
+    if (proc.error || proc.status !== 0) {
+      const msg = (proc.stderr || proc.error?.message || 'Failed to extract ZIP').trim();
+      const error = new Error(msg.split('\n').pop() || 'Failed to extract ZIP');
+      error.statusCode = 400;
+      throw error;
+    }
+    return JSON.parse(proc.stdout.trim() || '{"uploaded":0,"skipped":0}');
+  } finally {
+    rmSync(tempZip, { force: true });
+  }
 }
 
 function resolveFolder(projectDir, folderName) {
@@ -995,6 +1087,49 @@ export function createUiServer({
         throw error;
       }
       sendJson(res, 201, { ok: true, name: project.name, file: file.name, size: data.length });
+      return;
+    }
+
+    if (pathname === '/api/import-zip' && method === 'POST') {
+      if (compiling) {
+        sendJson(res, 409, { ok: false, error: 'A compile is already running.' });
+        return;
+      }
+      const rawName = (url.searchParams.get('project') ?? '').trim();
+      const dir = resolveProjectDir(rawName);
+      mkdirSync(resolvedProjectsDir, { recursive: true });
+      if (pathExists(dir)) {
+        sendJson(res, 409, { ok: false, error: `Project already exists: ${rawName}` });
+        return;
+      }
+      const zipBuffer = await readRawBody(req, MAX_ZIP_BYTES);
+      if (!zipBuffer.length) {
+        sendJson(res, 400, { ok: false, error: 'Empty ZIP file' });
+        return;
+      }
+      let summary;
+      try {
+        summary = extractZipToProject(zipBuffer, dir, env);
+      } catch (error) {
+        rmSync(dir, { recursive: true, force: true });
+        throw error;
+      }
+      const files = listProjectFiles(dir);
+      if (!files.length) {
+        rmSync(dir, { recursive: true, force: true });
+        sendJson(res, 400, { ok: false, error: 'No supported LaTeX or asset files found in ZIP.' });
+        return;
+      }
+      sendJson(res, 201, {
+        ok: true,
+        project: {
+          name: rawName,
+          label: projectLabel(dir),
+          files,
+        },
+        uploaded: summary.uploaded,
+        skipped: summary.skipped,
+      });
       return;
     }
 
