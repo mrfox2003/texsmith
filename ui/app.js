@@ -2015,7 +2015,7 @@ function initEditorToolbar() {
     else if (action === 'cite') editorApi.wrapSelection('\\cite{', '}', 'key');
     else if (action === 'ref') editorApi.wrapSelection('\\ref{', '}', 'label');
     else if (action === 'figure') {
-      editorApi.insertSnippet('\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{image.png}\n  \\caption{Caption}\n  \\label{fig:label}\n\\end{figure}\n', 56);
+      editorApi.insertSnippet('\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{image.png}\n  \\caption{Caption}\n  \\label{fig:label}\n\\end{figure}\n', 74);
     } else if (action === 'itemize') {
       editorApi.insertSnippet('\\begin{itemize}\n  \\item \n\\end{itemize}\n', 24);
     } else if (action === 'table') {
@@ -2882,7 +2882,7 @@ function initAppMenubar() {
     'insert-subsubsection': () => editorApi?.wrapSelection('\\subsubsection{', '}', 'Title'),
     'insert-paragraph': () => editorApi?.wrapSelection('\\paragraph{', '}', 'Title'),
     'insert-equation': () => editorApi?.insertSnippet('\\begin{equation}\n  \n\\end{equation}\n', 19),
-    'insert-figure': () => editorApi?.insertSnippet('\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{image.png}\n  \\caption{Caption}\n  \\label{fig:label}\n\\end{figure}\n', 56),
+    'insert-figure': () => editorApi?.insertSnippet('\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{image.png}\n  \\caption{Caption}\n  \\label{fig:label}\n\\end{figure}\n', 74),
     'insert-table': () => editorApi?.insertSnippet('\\begin{table}[htbp]\n  \\centering\n  \\caption{Caption}\n  \\label{tab:label}\n  \\begin{tabular}{ll}\n    A & B \\\\\n    C & D \\\\\n  \\end{tabular}\n\\end{table}\n', 44),
     'insert-itemize': () => editorApi?.insertSnippet('\\begin{itemize}\n  \\item \n\\end{itemize}\n', 24),
     'insert-link': () => editorApi?.wrapSelection('\\href{https://example.com}{', '}', 'link text'),
