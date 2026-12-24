@@ -62,6 +62,8 @@ const saveSwitchButton = document.querySelector('#save-switch');
 const discardSwitchButton = document.querySelector('#discard-switch');
 const cancelSwitchButton = document.querySelector('#cancel-switch');
 const newProjectButton = document.querySelector('#new-project-button');
+const uploadProjectButton = document.querySelector('#upload-project-button');
+const projectUpload = document.querySelector('#project-upload');
 const refreshProjectsButton = document.querySelector('#refresh-projects-button');
 const fileUpload = document.querySelector('#file-upload');
 const inputDialog = document.querySelector('#input-dialog');
@@ -413,6 +415,7 @@ function setBusy(isBusy) {
   if (compileMenuButton) compileMenuButton.disabled = isBusy;
   cleanButton.disabled = isBusy;
   refreshProjectsButton.disabled = isBusy;
+  if (uploadProjectButton) uploadProjectButton.disabled = isBusy;
   newProjectButton.disabled = isBusy;
   projectTree.classList.toggle('is-busy', isBusy);
   projectTree.inert = isBusy;
@@ -1506,6 +1509,102 @@ refreshProjectsButton.addEventListener('click', async () => {
     setOutput(error.message);
   }
 });
+uploadProjectButton?.addEventListener('click', () => {
+  if (saving || compiling || !projectUpload) return;
+  projectUpload.value = '';
+  projectUpload.click();
+});
+
+projectUpload?.addEventListener('change', async () => {
+  const files = [...(projectUpload.files || [])];
+  projectUpload.value = '';
+  if (!files.length) return;
+
+  const firstRel = files[0].webkitRelativePath || '';
+  const projectName = firstRel.split('/')[0]?.trim();
+  if (!projectName) {
+    setStatus('Upload failed', 'error');
+    setOutput('Could not determine folder name.');
+    return;
+  }
+
+  setBusy(true);
+  setStatus(`Uploading ${projectName}...`, 'busy');
+  setOutput(`Creating project "${projectName}"...`);
+
+  try {
+    await request('/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: projectName }),
+    });
+  } catch (error) {
+    setStatus('Upload failed', 'error');
+    setOutput(error.message);
+    setBusy(false);
+    return;
+  }
+
+  let uploaded = 0;
+  let skipped = 0;
+  const errors = [];
+
+  for (const file of files) {
+    const rawRel = file.webkitRelativePath || file.name;
+    const parts = rawRel.split('/').slice(1);
+    if (!parts.length) {
+      skipped += 1;
+      continue;
+    }
+    if (parts[0] === 'build' || parts.some((seg) => !seg || seg.startsWith('.'))) {
+      skipped += 1;
+      continue;
+    }
+    const relPath = parts.join('/');
+    const binary = isBinaryAsset(relPath);
+    const text = isSupportedTextFile(relPath);
+    if (!binary && !text) {
+      skipped += 1;
+      continue;
+    }
+
+    try {
+      if (binary) {
+        await request(`/api/asset?project=${encodeURIComponent(projectName)}&file=${encodeURIComponent(relPath)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: file,
+        });
+      } else {
+        const source = await file.text();
+        const method = relPath === 'main.tex' ? 'PUT' : 'POST';
+        await request(`/api/project?project=${encodeURIComponent(projectName)}&file=${encodeURIComponent(relPath)}`, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source }),
+        });
+      }
+      uploaded += 1;
+    } catch (error) {
+      errors.push(`${relPath}: ${error.message}`);
+    }
+  }
+
+  setBusy(false);
+  try {
+    await loadProjects();
+    expandedProjects.add(projectName);
+    renderTree();
+    await requestSwitch({ project: projectName, file: 'main.tex' });
+    const summary = `Uploaded ${uploaded} file${uploaded === 1 ? '' : 's'}, skipped ${skipped}.`;
+    setOutput(errors.length ? `${summary}\n\nErrors:\n${errors.join('\n')}` : summary);
+    setStatus(errors.length ? 'Uploaded with errors' : 'Project uploaded', errors.length ? 'error' : 'success');
+  } catch (error) {
+    setStatus('Load failed', 'error');
+    setOutput(error.message);
+  }
+});
+
 newProjectButton.addEventListener('click', () => {
   if (saving || compiling) return;
   openInputDialog({ mode: 'project' });

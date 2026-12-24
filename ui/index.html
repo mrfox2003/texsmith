@@ -62,6 +62,13 @@
                     <path d="M21 3v6h-6" />
                   </svg>
                 </button>
+                <button id="upload-project-button" class="sidebar-action" type="button" title="Upload project folder" aria-label="Upload project folder">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 16V4" />
+                    <path d="m7 9 5-5 5 5" />
+                    <path d="M5 20h14" />
+                  </svg>
+                </button>
                 <button id="new-project-button" class="sidebar-action" type="button" title="New project" aria-label="New project">
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                     <path d="M12 5v14" />
@@ -392,6 +399,7 @@
       </div>
     </dialog>
 
+    <input id="project-upload" type="file" webkitdirectory multiple hidden />
     <input id="file-upload" type="file" accept=".tex,.bib,.sty,.cls,.bst,.def,.cfg,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.gif,.webp,.svg,.pdf,.eps" hidden />
     <script type="module" src="/app.js"></script>
   </body>
