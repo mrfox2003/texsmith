@@ -17,14 +17,15 @@ import {
   undo,
 } from '@codemirror/commands';
 import {
+  HighlightStyle,
   StreamLanguage,
   bracketMatching,
-  defaultHighlightStyle,
   foldGutter,
   foldKeymap,
   indentOnInput,
   syntaxHighlighting,
 } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { openSearchPanel, search, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
@@ -91,59 +92,118 @@ const latexCommentData = EditorState.languageData.of(() => [
   { commentTokens: { line: '%' } },
 ]);
 
-const theme = EditorView.theme({
-  '&': {
-    height: '100%',
-    fontSize: '13.5px',
-    fontFamily: 'var(--font-mono)',
-    backgroundColor: 'var(--surface)',
-    color: 'var(--text)',
-  },
-  '.cm-scroller': {
-    fontFamily: 'var(--font-mono)',
-    lineHeight: '1.55',
-    overflow: 'auto',
-  },
-  '.cm-content': {
-    padding: '12px 0',
-    caretColor: 'var(--accent)',
-  },
-  '.cm-line': {
-    padding: '0 14px',
-  },
-  '.cm-gutters': {
-    backgroundColor: 'var(--surface-muted)',
-    color: 'var(--muted)',
-    borderRight: '1px solid var(--border)',
-    fontSize: '12px',
-  },
-  '.cm-activeLine': {
-    backgroundColor: 'rgba(20, 122, 61, 0.05)',
-  },
-  '.cm-activeLineGutter': {
-    backgroundColor: 'rgba(20, 122, 61, 0.1)',
-    color: 'var(--text)',
-  },
-  '&.cm-focused': {
-    outline: 'none',
-    boxShadow: 'inset 0 0 0 2px rgba(20, 122, 61, 0.22)',
-  },
-  '.cm-panels': {
-    backgroundColor: 'var(--surface-muted)',
-    color: 'var(--text)',
-    borderTop: '1px solid var(--border)',
-    borderBottom: '1px solid var(--border)',
-  },
-  '.cm-search': {
-    padding: '6px 10px',
-    fontSize: '12.5px',
-    fontFamily: 'var(--font-sans)',
-  },
-});
+const lightHighlightStyle = HighlightStyle.define([
+  { tag: [tags.keyword, tags.controlKeyword, tags.modifier], color: '#1d4ed8', fontWeight: '600' },
+  { tag: [tags.comment, tags.lineComment], color: '#64748b', fontStyle: 'italic' },
+  { tag: [tags.string, tags.attributeValue], color: '#15803d' },
+  { tag: [tags.number, tags.atom, tags.bool], color: '#b45309' },
+  { tag: [tags.tagName, tags.typeName, tags.variableName], color: '#0f766e' },
+  { tag: [tags.bracket, tags.punctuation], color: '#475569' },
+  { tag: [tags.operator, tags.special(tags.variableName)], color: '#7c3aed' },
+]);
 
-export function createLatexEditor(parent, { value = '', onChange, onSave, onCompile } = {}) {
+const darkHighlightStyle = HighlightStyle.define([
+  { tag: [tags.keyword, tags.controlKeyword, tags.modifier], color: '#79c0ff', fontWeight: '600' },
+  { tag: [tags.comment, tags.lineComment], color: '#8b949e', fontStyle: 'italic' },
+  { tag: [tags.string, tags.attributeValue], color: '#7ee787' },
+  { tag: [tags.number, tags.atom, tags.bool], color: '#f2cc60' },
+  { tag: [tags.tagName, tags.typeName, tags.variableName], color: '#56d4dd' },
+  { tag: [tags.bracket, tags.punctuation], color: '#94a3b8' },
+  { tag: [tags.operator, tags.special(tags.variableName)], color: '#d2a8ff' },
+]);
+
+function makeEditorTheme(isDark) {
+  return [
+    EditorView.theme(
+      {
+        '&': {
+          height: '100%',
+          fontSize: '13.5px',
+          fontFamily: 'var(--font-mono)',
+          backgroundColor: 'var(--surface)',
+          color: 'var(--text)',
+        },
+        '.cm-scroller': {
+          fontFamily: 'var(--font-mono)',
+          lineHeight: '1.58',
+          overflow: 'auto',
+        },
+        '.cm-content': {
+          padding: '12px 0',
+          caretColor: 'var(--accent)',
+        },
+        '.cm-line': {
+          padding: '0 14px',
+        },
+        '.cm-gutters': {
+          backgroundColor: 'var(--surface-muted)',
+          color: 'var(--muted)',
+          borderRight: '1px solid var(--border)',
+          fontSize: '12px',
+        },
+        '.cm-activeLine': {
+          backgroundColor: isDark ? 'rgba(34, 197, 94, 0.08)' : 'rgba(20, 122, 61, 0.05)',
+        },
+        '.cm-activeLineGutter': {
+          backgroundColor: isDark ? 'rgba(34, 197, 94, 0.14)' : 'rgba(20, 122, 61, 0.1)',
+          color: 'var(--text)',
+        },
+        '.cm-selectionBackground, ::selection': {
+          backgroundColor: isDark ? 'rgba(34, 197, 94, 0.28) !important' : 'rgba(20, 122, 61, 0.18) !important',
+        },
+        '.cm-cursor': {
+          borderLeftColor: 'var(--accent)',
+        },
+        '&.cm-focused': {
+          outline: 'none',
+          boxShadow: isDark ? 'inset 0 0 0 1px rgba(34, 197, 94, 0.35)' : 'inset 0 0 0 1px rgba(20, 122, 61, 0.28)',
+        },
+        '.cm-panels': {
+          backgroundColor: 'var(--surface-muted)',
+          color: 'var(--text)',
+          borderTop: '1px solid var(--border)',
+          borderBottom: '1px solid var(--border)',
+        },
+        '.cm-search': {
+          padding: '6px 10px',
+          fontSize: '12.5px',
+          fontFamily: 'var(--font-sans)',
+        },
+        '.cm-textfield': {
+          backgroundColor: 'var(--surface)',
+          color: 'var(--text)',
+          border: '1px solid var(--border)',
+          borderRadius: '4px',
+        },
+        '.cm-button': {
+          backgroundImage: 'none',
+          backgroundColor: 'var(--surface-hover)',
+          color: 'var(--text)',
+          border: '1px solid var(--border)',
+          borderRadius: '4px',
+        },
+        '.cm-tooltip': {
+          backgroundColor: 'var(--surface-elevated)',
+          color: 'var(--text)',
+          border: '1px solid var(--border)',
+          borderRadius: '6px',
+          boxShadow: 'var(--shadow-popover)',
+        },
+        '.cm-tooltip-autocomplete ul li[aria-selected]': {
+          backgroundColor: 'var(--accent-soft)',
+          color: 'var(--text)',
+        },
+      },
+      { dark: isDark },
+    ),
+    syntaxHighlighting(isDark ? darkHighlightStyle : lightHighlightStyle, { fallback: true }),
+  ];
+}
+
+export function createLatexEditor(parent, { value = '', theme: initialTheme = 'light', onChange, onSave, onCompile } = {}) {
   let suppressChange = false;
   const languageCompartment = new Compartment();
+  const themeCompartment = new Compartment();
 
   const extensions = [
     lineNumbers(),
@@ -158,10 +218,9 @@ export function createLatexEditor(parent, { value = '', onChange, onSave, onComp
     highlightSelectionMatches(),
     search({ top: true }),
     lintGutter(),
-    syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
     languageCompartment.of([latexLanguage, latexCommentData]),
     autocompletion({ override: [latexCompletionSource] }),
-    theme,
+    themeCompartment.of(makeEditorTheme(initialTheme === 'dark')),
     EditorState.tabSize.of(2),
     keymap.of([
       {
@@ -285,6 +344,11 @@ export function createLatexEditor(parent, { value = '', onChange, onSave, onComp
         });
       }
       view.dispatch(setDiagnostics(view.state, mapped));
+    },
+    setTheme(mode) {
+      view.dispatch({
+        effects: themeCompartment.reconfigure(makeEditorTheme(mode === 'dark')),
+      });
     },
     destroy() {
       view.destroy();
