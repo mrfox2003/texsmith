@@ -3005,6 +3005,13 @@ function initAppMenubar() {
   const actions = {
     'new-project': () => newProjectButton?.click(),
     'upload-project': () => uploadProjectButton?.click(),
+    'import-zip': () => {
+      const zipInput = document.querySelector('#zip-upload');
+      if (zipInput && !saving && !compiling) {
+        zipInput.value = '';
+        zipInput.click();
+      }
+    },
     'new-file': () => currentProject && openInputDialog({ mode: 'file', project: currentProject }),
     'upload-file': () => currentProject && chooseUploadFile(currentProject),
     save: () => saveFileOnly(),
@@ -3174,6 +3181,47 @@ function initForceRestartButtons() {
   document.querySelector('#settings-restart-button')?.addEventListener('click', forceRestartServer);
 }
 
+function initZipImport() {
+  const zipInput = document.querySelector('#zip-upload');
+  if (!zipInput) return;
+  zipInput.addEventListener('change', async () => {
+    const file = zipInput.files?.[0];
+    zipInput.value = '';
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      setStatus('Import failed', 'error');
+      setOutput('Please choose a .zip archive.');
+      return;
+    }
+    const baseName = file.name.replace(/\.zip$/i, '').trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'imported-project';
+    setBusy(true);
+    setStatus(`Importing ${baseName}...`, 'busy');
+    setOutput(`Extracting "${file.name}" into project "${baseName}"...`);
+    try {
+      const data = await request(`/api/import-zip?project=${encodeURIComponent(baseName)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/zip' },
+        body: file,
+      });
+      await loadProjects();
+      expandedProjects.add(baseName);
+      renderTree();
+      const entry = data.project?.files?.includes('main.tex')
+        ? 'main.tex'
+        : data.project?.files?.find((f) => f.endsWith('.tex')) || 'main.tex';
+      await requestSwitch({ project: baseName, file: entry });
+      setOutput(`Imported ${data.uploaded} file${data.uploaded === 1 ? '' : 's'}, skipped ${data.skipped}.`);
+      setStatus('ZIP imported', 'success');
+    } catch (error) {
+      setStatus('Import failed', 'error');
+      setOutput(error.message);
+    } finally {
+      setBusy(false);
+    }
+  });
+}
+
+initZipImport();
 initForceRestartButtons();
 initAppMenubar();
 initThemeToggle();

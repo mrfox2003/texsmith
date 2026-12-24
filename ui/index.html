@@ -41,6 +41,7 @@
               <div id="menu-file" class="menubar-popover" role="menu" hidden>
                 <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="new-project">New project…</button>
                 <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="upload-project">Upload project folder…</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="import-zip">Import ZIP archive…</button>
                 <div class="toolbar-menu-divider"></div>
                 <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="new-file">New file…</button>
                 <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="upload-file">Upload file…</button>
@@ -535,6 +536,7 @@
       </div>
     </dialog>
 
+    <input id="zip-upload" type="file" accept=".zip,application/zip" hidden />
     <input id="project-upload" type="file" webkitdirectory multiple hidden />
     <input id="file-upload" type="file" accept=".tex,.bib,.sty,.cls,.bst,.def,.cfg,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.gif,.webp,.svg,.pdf,.eps" hidden />
     <script type="module" src="/app.js"></script>
