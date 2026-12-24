@@ -4,7 +4,33 @@ const statusEl = document.querySelector('#status');
 const dirtyIndicator = document.querySelector('#dirty-indicator');
 const saveButton = document.querySelector('#save-button');
 const downloadPdfButton = document.querySelector('#download-pdf-button');
+const COMPILE_PREFS_KEY = 'texsmith.compile.v1';
+let compileEngine = 'pdflatex';
+let autoCompileOnSave = false;
+try {
+  const savedPrefs = JSON.parse(localStorage.getItem(COMPILE_PREFS_KEY) || 'null');
+  if (savedPrefs && typeof savedPrefs === 'object') {
+    if (['pdflatex', 'xelatex', 'lualatex'].includes(savedPrefs.engine)) {
+      compileEngine = savedPrefs.engine;
+    }
+    autoCompileOnSave = Boolean(savedPrefs.autoCompileOnSave);
+  }
+} catch {
+  // Ignore invalid storage entries.
+}
+
+function saveCompilePrefs() {
+  try {
+    localStorage.setItem(COMPILE_PREFS_KEY, JSON.stringify({ engine: compileEngine, autoCompileOnSave }));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
 const compileButton = document.querySelector('#compile-button');
+const compileMenuButton = document.querySelector('#compile-menu-button');
+const compileMenu = document.querySelector('#compile-menu');
+const autoCompileToggle = document.querySelector('#auto-compile-toggle');
 const outputEl = document.querySelector('#output');
 const outputPanel = document.querySelector('#output-panel');
 const outputResizerEl = document.querySelector('#resizer-output');
@@ -256,6 +282,7 @@ function setBusy(isBusy) {
   saveButton.disabled = isBusy;
   downloadPdfButton.disabled = isBusy;
   compileButton.disabled = isBusy;
+  if (compileMenuButton) compileMenuButton.disabled = isBusy;
   cleanButton.disabled = isBusy;
   refreshProjectsButton.disabled = isBusy;
   newProjectButton.disabled = isBusy;
@@ -1105,7 +1132,7 @@ async function savePdf() {
     const data = await request('/api/compile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project: currentProject, file: currentFile, source: getEditorValue() }),
+      body: JSON.stringify({ project: currentProject, file: currentFile, source: getEditorValue(), engine: compileEngine }),
     });
     setDirty(false);
     setOutput(data.output || (data.ok ? 'Compiled successfully.' : 'Compilation failed.'));
@@ -1155,7 +1182,7 @@ async function compileProject() {
     const data = await request('/api/compile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project: currentProject, file: currentFile, source: getEditorValue() }),
+      body: JSON.stringify({ project: currentProject, file: currentFile, source: getEditorValue(), engine: compileEngine }),
     });
     setDirty(false);
     setOutput(data.output || (data.ok ? 'Compiled successfully.' : 'Compilation failed.'));
@@ -1189,6 +1216,12 @@ async function saveFileOnly() {
     await saveCurrentSource();
     setDirty(false);
     setStatus('Saved', 'success');
+    if (autoCompileOnSave) {
+      saving = false;
+      setBusy(false);
+      await compileProject();
+      return;
+    }
   } catch (error) {
     setStatus('Save failed', 'error');
     setOutput(error.message);
@@ -1793,6 +1826,75 @@ fileTabs?.addEventListener('click', async (event) => {
 
 updatePdfControls();
 renderDiagnostics([]);
+function initCompileMenu() {
+  if (!compileMenuButton || !compileMenu) return;
+
+  const syncMenu = () => {
+    if (autoCompileToggle) autoCompileToggle.checked = autoCompileOnSave;
+    for (const btn of compileMenu.querySelectorAll('[data-engine]')) {
+      btn.setAttribute('aria-checked', String(btn.dataset.engine === compileEngine));
+    }
+  };
+
+  const closeMenu = () => {
+    compileMenu.hidden = true;
+    compileMenuButton.setAttribute('aria-expanded', 'false');
+  };
+
+  compileMenuButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const willOpen = compileMenu.hidden;
+    if (willOpen) {
+      syncMenu();
+      compileMenu.hidden = false;
+      compileMenuButton.setAttribute('aria-expanded', 'true');
+    } else {
+      closeMenu();
+    }
+  });
+
+  compileMenu.addEventListener('click', async (event) => {
+    const engineBtn = event.target.closest('[data-engine]');
+    if (engineBtn) {
+      compileEngine = engineBtn.dataset.engine;
+      saveCompilePrefs();
+      syncMenu();
+      closeMenu();
+      setStatus(`Engine: ${compileEngine}`);
+      return;
+    }
+
+    const actionBtn = event.target.closest('[data-compile-action]');
+    if (!actionBtn) return;
+    closeMenu();
+    if (actionBtn.dataset.compileAction === 'recompile') {
+      await compileProject();
+    } else if (actionBtn.dataset.compileAction === 'clean-recompile') {
+      await cleanProject();
+      await compileProject();
+    }
+  });
+
+  autoCompileToggle?.addEventListener('change', () => {
+    autoCompileOnSave = Boolean(autoCompileToggle.checked);
+    saveCompilePrefs();
+    setStatus(autoCompileOnSave ? 'Auto-compile enabled' : 'Auto-compile disabled');
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!compileMenu.contains(event.target) && event.target !== compileMenuButton) {
+      closeMenu();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeMenu();
+  });
+
+  syncMenu();
+}
+
+initCompileMenu();
 initResizers();
 initPdfResizeObserver();
 initEditorToolbar();

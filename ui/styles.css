@@ -745,14 +745,22 @@ textarea {
   gap: 8px;
   min-height: 42px;
   padding: 6px 10px;
-  overflow-x: auto;
+  overflow: visible;
   background: #2f3a4c;
   color: #f4f5f6;
-  scrollbar-width: none;
+  position: relative;
+  z-index: 10;
 }
 
 .pdf-toolbar::-webkit-scrollbar {
   display: none;
+}
+
+.recompile-split {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  flex: 0 0 auto;
 }
 
 .recompile-button {
@@ -761,15 +769,107 @@ textarea {
   gap: 6px;
   flex: 0 0 auto;
   height: 30px;
-  padding: 0 14px;
+  padding: 0 10px 0 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 999px 0 0 999px;
   background: #098842;
   color: #ffffff;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background-color 0.15s ease, transform 0.05s ease;
+}
+
+.recompile-chevron-button {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 0 999px 999px 0;
+  background: #098842;
+  color: #ffffff;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.recompile-chevron-button:hover:not(:disabled) {
+  background: #08783a;
+}
+
+.recompile-chevron-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.toolbar-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  min-width: 196px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.24);
+}
+
+.toolbar-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toolbar-menu-item:hover {
+  background: var(--surface-muted);
+}
+
+.toolbar-menu-item[aria-checked="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.toolbar-menu-item[aria-checked="true"]::after {
+  content: '✓';
+  font-size: 12px;
+}
+
+.toolbar-menu-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.toolbar-menu-label {
+  padding: 4px 10px 2px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.toolbar-menu-divider {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
 }
 
 .recompile-button:hover:not(:disabled) {
