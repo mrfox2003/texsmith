@@ -231,6 +231,12 @@ function renderDiagnostics(items = []) {
       message.textContent = item.message;
 
       row.append(severity, loc, message);
+      if (item.hint) {
+        const hint = document.createElement('span');
+        hint.className = 'issue-hint';
+        hint.textContent = item.hint;
+        row.appendChild(hint);
+      }
       return row;
     }),
   );

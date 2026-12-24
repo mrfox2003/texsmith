@@ -1752,6 +1752,13 @@ textarea {
   white-space: nowrap;
 }
 
+.issue-hint {
+  grid-column: 3;
+  color: #86efac;
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+}
+
 @media (max-width: 900px) {
   .app {
     grid-template-rows: auto auto;
