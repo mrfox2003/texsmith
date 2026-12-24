@@ -102,6 +102,7 @@ function latexmkArgs(engine = 'pdflatex') {
   return [
     engineFlag,
     commandFlag,
+    '-synctex=1',
     '-interaction=nonstopmode',
     '-halt-on-error',
     '-file-line-error',

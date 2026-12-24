@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import {
   existsSync,
@@ -331,6 +331,38 @@ function parseEngine(engine) {
     throw error;
   }
   return engine;
+}
+
+function parseSynctexOutput(stdout, projectDir) {
+  const result = {};
+  for (const line of String(stdout || '').split(/\r?\n/)) {
+    const idx = line.indexOf(':');
+    if (idx <= 0) continue;
+    const key = line.slice(0, idx).trim();
+    const value = line.slice(idx + 1).trim();
+    if (key === 'Page') result.page = Number.parseInt(value, 10);
+    else if (key === 'x') result.x = Number.parseFloat(value);
+    else if (key === 'y') result.y = Number.parseFloat(value);
+    else if (key === 'Line') result.line = Number.parseInt(value, 10);
+    else if (key === 'Input') {
+      const resolvedProject = path.resolve(projectDir);
+      const resolvedInput = path.resolve(value);
+      const relative = path.relative(resolvedProject, resolvedInput);
+      result.file = relative && !relative.startsWith('..') && !path.isAbsolute(relative)
+        ? relative.split(path.sep).join('/')
+        : path.basename(value);
+    }
+  }
+  return result;
+}
+
+function runSynctex(args, { cwd, env }) {
+  return spawnSync('synctex', args, {
+    cwd,
+    env,
+    encoding: 'utf8',
+    timeout: 5000,
+  });
 }
 
 function parseTimeoutMs(value) {
@@ -847,6 +879,82 @@ export function createUiServer({
         name: project.name,
         hasPdf: existsSync(path.join(project.dir, 'build', 'main.pdf')),
       });
+      return;
+    }
+
+    if (pathname === '/api/synctex/forward' && method === 'GET') {
+      const project = resolveProject(url.searchParams.get('project'));
+      const file = resolveFile(project.dir, url.searchParams.get('file'));
+      const line = Number.parseInt(url.searchParams.get('line') ?? '1', 10);
+      if (!Number.isInteger(line) || line < 1) {
+        sendJson(res, 400, { ok: false, error: 'Invalid line number' });
+        return;
+      }
+      const pdfPath = path.join(project.dir, 'build', 'main.pdf');
+      const synctexPath = path.join(project.dir, 'build', 'main.synctex.gz');
+      if (!existsSync(pdfPath) || !existsSync(synctexPath)) {
+        sendJson(res, 404, { ok: false, error: 'No SyncTeX data yet. Recompile first.' });
+        return;
+      }
+      const proc = runSynctex(
+        ['view', '-i', `${line}:1:${file.path}`, '-o', pdfPath],
+        { cwd: project.dir, env },
+      );
+      if (proc.error?.code === 'ENOENT') {
+        sendJson(res, 503, { ok: false, error: 'synctex CLI is not installed.' });
+        return;
+      }
+      if (proc.status !== 0) {
+        sendJson(res, 404, { ok: false, error: 'No matching PDF position found.' });
+        return;
+      }
+      const parsed = parseSynctexOutput(proc.stdout, project.dir);
+      if (!Number.isInteger(parsed.page) || parsed.page < 1) {
+        sendJson(res, 404, { ok: false, error: 'No matching PDF position found.' });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        page: parsed.page,
+        x: Number.isFinite(parsed.x) ? parsed.x : 0,
+        y: Number.isFinite(parsed.y) ? parsed.y : 0,
+      });
+      return;
+    }
+
+    if (pathname === '/api/synctex/inverse' && method === 'GET') {
+      const project = resolveProject(url.searchParams.get('project'));
+      const page = Number.parseInt(url.searchParams.get('page') ?? '1', 10);
+      const x = Number.parseFloat(url.searchParams.get('x') ?? '0');
+      const y = Number.parseFloat(url.searchParams.get('y') ?? '0');
+      if (!Number.isInteger(page) || page < 1 || !Number.isFinite(x) || !Number.isFinite(y)) {
+        sendJson(res, 400, { ok: false, error: 'Invalid SyncTeX coordinates' });
+        return;
+      }
+      const pdfPath = path.join(project.dir, 'build', 'main.pdf');
+      const synctexPath = path.join(project.dir, 'build', 'main.synctex.gz');
+      if (!existsSync(pdfPath) || !existsSync(synctexPath)) {
+        sendJson(res, 404, { ok: false, error: 'No SyncTeX data yet. Recompile first.' });
+        return;
+      }
+      const proc = runSynctex(
+        ['edit', '-o', `${page}:${x}:${y}:${pdfPath}`],
+        { cwd: project.dir, env },
+      );
+      if (proc.error?.code === 'ENOENT') {
+        sendJson(res, 503, { ok: false, error: 'synctex CLI is not installed.' });
+        return;
+      }
+      if (proc.status !== 0) {
+        sendJson(res, 404, { ok: false, error: 'No matching source line found.' });
+        return;
+      }
+      const parsed = parseSynctexOutput(proc.stdout, project.dir);
+      if (!parsed.file || !Number.isInteger(parsed.line) || parsed.line < 1) {
+        sendJson(res, 404, { ok: false, error: 'No matching source line found.' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, file: parsed.file, line: parsed.line });
       return;
     }
 

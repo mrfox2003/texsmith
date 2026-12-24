@@ -718,3 +718,45 @@ test('detects external file modifications via expectedMtimeMs', async (t) => {
   assert.equal(conflictData.conflict, true);
   assert.equal(readFileSync(path.join(projectDir, 'main.tex'), 'utf8'), 'external edit\n');
 });
+
+test('supports SyncTeX forward and inverse lookup endpoints', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const synctexBin = mkdtempSync(path.join(tmpdir(), 'texsmith-synctex-bin-'));
+  t.after(() => rmSync(synctexBin, { recursive: true, force: true }));
+  writeFileSync(
+    path.join(synctexBin, 'synctex'),
+    `#!/bin/sh
+if [ "$1" = "view" ]; then
+  printf 'Page:2\\nx:72.0\\ny:180.5\\n'
+  exit 0
+fi
+if [ "$1" = "edit" ]; then
+  printf 'Input:%s\\nLine:14\\n' "${path.join(projectDir, 'main.tex')}"
+  exit 0
+fi
+exit 1
+`,
+  );
+  chmodSync(path.join(synctexBin, 'synctex'), 0o755);
+
+  mkdirSync(path.join(projectDir, 'build'), { recursive: true });
+  writeFileSync(path.join(projectDir, 'main.tex'), '\\documentclass{article}\\begin{document}Hi\\end{document}\n');
+  writeFileSync(path.join(projectDir, 'build', 'main.pdf'), '%PDF-1.4\n');
+  writeFileSync(path.join(projectDir, 'build', 'main.synctex.gz'), 'fake');
+
+  const baseUrl = await startServer(t, {
+    projectDir,
+    projectsDir,
+    env: { ...env, PATH: `${synctexBin}${path.delimiter}${process.env.PATH ?? ''}` },
+  });
+
+  const forward = await fetch(`${baseUrl}/api/synctex/forward?project=main&file=main.tex&line=10`);
+  assert.equal(forward.status, 200);
+  const fData = await forward.json();
+  assert.deepEqual(fData, { ok: true, page: 2, x: 72, y: 180.5 });
+
+  const inverse = await fetch(`${baseUrl}/api/synctex/inverse?project=main&page=2&x=72&y=180.5`);
+  assert.equal(inverse.status, 200);
+  const iData = await inverse.json();
+  assert.deepEqual(iData, { ok: true, file: 'main.tex', line: 14 });
+});

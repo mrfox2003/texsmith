@@ -83,6 +83,7 @@ test('compiles a project with safe latexmk options', (t) => {
   assert.deepEqual(args, [
     '-pdf',
     '-pdflatex=pdflatex -no-shell-escape %O %S',
+    '-synctex=1',
     '-interaction=nonstopmode',
     '-halt-on-error',
     '-file-line-error',
