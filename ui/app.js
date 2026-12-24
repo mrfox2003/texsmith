@@ -330,6 +330,9 @@ async function runAutoCompile() {
       const rendered = await loadPdf({ fitWidth: !pdfDocument });
       setStatus(rendered ? 'Compiled' : 'PDF load failed', rendered ? 'success' : 'error');
     } else {
+      if (data.hasPdf) {
+        await loadPdf({ fitWidth: !pdfDocument });
+      }
       setOutputTab(currentDiagnostics.length ? 'issues' : 'output');
       setStatus('Compile failed', 'error');
     }
@@ -1307,6 +1310,9 @@ async function compileProject() {
       const rendered = await loadPdf({ fitWidth: !pdfDocument });
       setStatus(rendered ? 'Compiled' : 'PDF load failed', rendered ? 'success' : 'error');
     } else {
+      if (data.hasPdf) {
+        await loadPdf({ fitWidth: !pdfDocument });
+      }
       setOutputTab(currentDiagnostics.length ? 'issues' : 'output');
       setStatus('Compile failed', 'error');
     }
