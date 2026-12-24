@@ -28,13 +28,9 @@
       </div>
     </div>
     <div class="app">
-      <header class="topbar">
+      <header class="topbar" data-tauri-drag-region>
         <div class="brand">
-          <img src="/logo.png" alt="TeXsmith logo" class="brand-logo" width="32" height="32" />
-          <div class="brand-copy">
-            <h1>TeXsmith</h1>
-            <span class="project-path">Local-first LaTeX studio</span>
-          </div>
+          <img src="/logo.png" alt="TeXsmith" class="brand-logo" width="22" height="22" title="TeXsmith" />
           <nav id="app-menubar" class="app-menubar" aria-label="Application menu">
             <div class="menu-wrap">
               <button class="menubar-btn" type="button" data-app-menu="menu-file" aria-haspopup="menu" aria-expanded="false">File</button>
@@ -129,21 +125,39 @@
             </div>
           </nav>
         </div>
+        <div id="window-title" class="window-title" data-tauri-drag-region>TeXsmith</div>
         <div class="actions">
-          <div class="layout-switcher" role="group" aria-label="Workspace layout">
-            <button class="layout-btn" type="button" data-layout="editor" aria-pressed="false" title="Editor only">Editor</button>
-            <button class="layout-btn is-active" type="button" data-layout="split" aria-pressed="true" title="Split view">Split</button>
-            <button class="layout-btn" type="button" data-layout="pdf" aria-pressed="false" title="PDF only">PDF</button>
-          </div>
           <span id="build-meta" class="muted" hidden></span>
           <span id="status" class="status" role="status" aria-live="polite" hidden></span>
+          <div class="layout-switcher" role="group" aria-label="Workspace layout">
+            <button class="layout-btn" type="button" data-layout="editor" aria-pressed="false" title="Editor only" aria-label="Editor only">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><rect x="2.7" y="3.2" width="10.6" height="9.6" rx="1" fill="currentColor" opacity="0.22" stroke="none" /></svg>
+            </button>
+            <button class="layout-btn is-active" type="button" data-layout="split" aria-pressed="true" title="Split view" aria-label="Split view">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><line x1="8" y1="2.5" x2="8" y2="13.5" /></svg>
+            </button>
+            <button class="layout-btn" type="button" data-layout="pdf" aria-pressed="false" title="PDF only" aria-label="PDF only">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><rect x="8.2" y="3.2" width="5.1" height="9.6" rx="0.8" fill="currentColor" opacity="0.3" stroke="none" /></svg>
+            </button>
+          </div>
           <button id="force-restart-button" type="button" class="theme-toggle" title="Force restart server &amp; hard reload" aria-label="Force restart server">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12a9 9 0 1 1-2.64-6.36" />
               <path d="M21 3v6h-6" />
             </svg>
           </button>
           <button id="theme-toggle" type="button" class="theme-toggle" title="Theme: System" aria-label="Switch theme"></button>
+          <div id="window-controls" class="window-controls" hidden>
+            <button id="win-minimize" class="win-btn" type="button" title="Minimize" aria-label="Minimize">
+              <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.15" aria-hidden="true"><line x1="1" y1="6" x2="11" y2="6" /></svg>
+            </button>
+            <button id="win-maximize" class="win-btn" type="button" title="Maximize" aria-label="Maximize">
+              <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="0.8" /></svg>
+            </button>
+            <button id="win-close" class="win-btn win-btn-close" type="button" title="Close" aria-label="Close">
+              <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" aria-hidden="true"><line x1="2" y1="2" x2="10" y2="10" /><line x1="10" y1="2" x2="2" y2="10" /></svg>
+            </button>
+          </div>
         </div>
       </header>
 

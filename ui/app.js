@@ -923,6 +923,7 @@ function renderTree() {
 }
 
 function renderFileTabs() {
+  updateWindowTitle();
   if (!fileTabs) return;
   fileTabs.replaceChildren(
     ...openTabs.map((file) => {
@@ -3541,6 +3542,94 @@ initZipImport();
 initForceRestartButtons();
 initAppMenubar();
 initThemeToggle();
+let cachedAppVersion = '';
+
+function updateWindowTitle() {
+  const el = document.querySelector('#window-title');
+  if (!el) return;
+  const brand = cachedAppVersion ? `TeXsmith v${cachedAppVersion}` : 'TeXsmith';
+  if (currentProject && currentFile) {
+    el.textContent = `${brand} · ${currentProject} — ${currentFile}`;
+  } else if (currentProject) {
+    el.textContent = `${brand} · ${currentProject}`;
+  } else {
+    el.textContent = brand;
+  }
+}
+
+async function initAppVersion() {
+  try {
+    const vData = await request('/api/version');
+    if (typeof vData?.version === 'string' && vData.version.trim()) {
+      cachedAppVersion = vData.version.trim();
+      updateWindowTitle();
+    }
+  } catch {
+    // Keep default title if /api/version is unavailable.
+  }
+}
+
+function initWindowControls() {
+  const controls = document.querySelector('#window-controls');
+  const winApi = window.__TAURI__?.window;
+  if (!controls || !winApi || typeof winApi.getCurrentWindow !== 'function') return;
+
+  const appWindow = winApi.getCurrentWindow();
+  controls.hidden = false;
+
+  const minBtn = document.querySelector('#win-minimize');
+  const maxBtn = document.querySelector('#win-maximize');
+  const closeBtn = document.querySelector('#win-close');
+
+  const syncMaxIcon = async () => {
+    try {
+      const maximized = await appWindow.isMaximized();
+      if (!maxBtn) return;
+      maxBtn.title = maximized ? 'Restore' : 'Maximize';
+      maxBtn.setAttribute('aria-label', maxBtn.title);
+      maxBtn.innerHTML = maximized
+        ? '<svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.05" aria-hidden="true"><rect x="1.5" y="3.5" width="7" height="7" rx="0.6" /><path d="M3.5 3.5V1.8a.3.3 0 0 1 .3-.3h6.4a.3.3 0 0 1 .3.3v6.4a.3.3 0 0 1-.3.3H8.5" /></svg>'
+        : '<svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="0.8" /></svg>';
+    } catch {
+      // Ignore if permission check fails.
+    }
+  };
+
+  minBtn?.addEventListener('click', () => appWindow.minimize().catch(() => {}));
+  maxBtn?.addEventListener('click', async () => {
+    try {
+      await appWindow.toggleMaximize();
+      await syncMaxIcon();
+    } catch {
+      // Ignore.
+    }
+  });
+  closeBtn?.addEventListener('click', () => appWindow.close().catch(() => {}));
+
+  const topbar = document.querySelector('.topbar');
+  topbar?.addEventListener('mousedown', (event) => {
+    if (event.button !== 0) return;
+    if (event.target.closest('button, a, input, select, .menubar-popover, .layout-switcher')) return;
+    appWindow.startDragging().catch(() => {});
+  });
+  topbar?.addEventListener('dblclick', async (event) => {
+    if (event.target.closest('button, a, input, select, .menubar-popover, .layout-switcher')) return;
+    try {
+      await appWindow.toggleMaximize();
+      await syncMaxIcon();
+    } catch {
+      // Ignore.
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    syncMaxIcon();
+  });
+  syncMaxIcon();
+}
+
+initWindowControls();
+initAppVersion();
 initEngineAvailability();
 initDocumentFontSetting();
 initHistoryPanel();

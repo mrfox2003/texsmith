@@ -2044,6 +2044,160 @@ textarea {
   color: var(--accent);
 }
 
+/* ===== Slim Frameless IDE Titlebar ===== */
+
+.topbar {
+  position: relative;
+  z-index: 40;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 0 0 10px;
+  gap: 8px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.topbar .brand {
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.topbar .brand-logo {
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 6px;
+}
+
+.topbar .app-menubar {
+  margin-left: 4px;
+  gap: 1px;
+}
+
+.topbar .menubar-btn {
+  padding: 4px 7px;
+  font-size: 12px;
+}
+
+.window-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 12px;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: default;
+}
+
+.topbar .actions {
+  gap: 4px;
+  height: 100%;
+  flex: 0 0 auto;
+  padding-right: 6px;
+}
+
+.topbar .actions:has(.window-controls:not([hidden])) {
+  padding-right: 0;
+}
+
+.topbar .layout-switcher {
+  padding: 2px;
+  border-radius: 6px;
+  background: transparent;
+  border-color: transparent;
+  gap: 1px;
+}
+
+.topbar .layout-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 5px;
+}
+
+.topbar .layout-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.topbar .layout-btn.is-active {
+  background: var(--surface-hover);
+  color: var(--text);
+  box-shadow: none;
+}
+
+.topbar .theme-toggle {
+  width: 26px;
+  height: 26px;
+  border-color: transparent;
+  background: transparent;
+  border-radius: 5px;
+}
+
+.topbar .theme-toggle:hover {
+  background: var(--surface-hover);
+}
+
+.topbar .status {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.topbar #build-meta {
+  font-size: 11px;
+  margin-right: 2px;
+}
+
+.window-controls {
+  display: inline-flex;
+  align-items: stretch;
+  height: 100%;
+  margin-left: 6px;
+  padding-left: 4px;
+  border-left: 1px solid var(--border);
+}
+
+.window-controls[hidden] {
+  display: none !important;
+}
+
+.win-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.win-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.win-btn-close:hover {
+  background: #e81123;
+  color: #ffffff;
+}
+
+@media (max-width: 720px) {
+  .window-title {
+    display: none;
+  }
+}
+
 .output-panel {
   display: flex;
   flex-direction: column;
