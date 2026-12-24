@@ -885,3 +885,39 @@ test('creates empty project without fake main.tex when empty=true', async (t) =>
   assert.equal(create.status, 201);
   assert.equal(existsSync(path.join(projectsDir, 'imported', 'main.tex')), false);
 });
+
+test('renames and deletes whole folders while protecting the last .tex file', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  mkdirSync(path.join(projectDir, 'sections'), { recursive: true });
+  writeFileSync(path.join(projectDir, 'main.tex'), 'root\n');
+  writeFileSync(path.join(projectDir, 'sections', 'intro.tex'), 'intro\n');
+  const baseUrl = await startServer(t, { projectDir, projectsDir, env });
+
+  const badIntoSelf = await fetch(`${baseUrl}/api/rename-folder`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project: 'main', folder: 'sections', newFolder: 'sections/sub' }),
+  });
+  assert.equal(badIntoSelf.status, 400);
+
+  const renamed = await fetch(`${baseUrl}/api/rename-folder`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project: 'main', folder: 'sections', newFolder: 'chapters' }),
+  });
+  assert.equal(renamed.status, 200);
+  assert.equal(existsSync(path.join(projectDir, 'chapters', 'intro.tex')), true);
+  assert.equal(existsSync(path.join(projectDir, 'sections')), false);
+
+  const deleted = await fetch(`${baseUrl}/api/folder?project=main&folder=chapters`, { method: 'DELETE' });
+  assert.equal(deleted.status, 200);
+  assert.equal(existsSync(path.join(projectDir, 'chapters')), false);
+
+  // Protect deleting folder containing the only .tex file
+  rmSync(path.join(projectDir, 'main.tex'));
+  mkdirSync(path.join(projectDir, 'only'), { recursive: true });
+  writeFileSync(path.join(projectDir, 'only', 'paper.tex'), 'paper\n');
+  const blocked = await fetch(`${baseUrl}/api/folder?project=main&folder=only`, { method: 'DELETE' });
+  assert.equal(blocked.status, 400);
+  assert.equal(existsSync(path.join(projectDir, 'only', 'paper.tex')), true);
+});

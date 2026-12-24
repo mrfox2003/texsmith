@@ -190,6 +190,40 @@ function isAllowedAssetFile(name) {
   return ASSET_MIME_TYPES.has(fileExtension(name));
 }
 
+function resolveFolder(projectDir, folderName) {
+  if (typeof folderName !== 'string' || !folderName || folderName.includes('\0') || folderName.includes('\\') || folderName.startsWith('/')) {
+    const error = new Error('Invalid folder name');
+    error.statusCode = 400;
+    throw error;
+  }
+  const normalized = folderName.replace(/\/+/g, '/').replace(/\/$/, '');
+  if (!normalized || normalized.trim() !== normalized) {
+    const error = new Error('Invalid folder name');
+    error.statusCode = 400;
+    throw error;
+  }
+  const segments = normalized.split('/');
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..' || seg.startsWith('.'))) {
+    const error = new Error('Invalid folder name');
+    error.statusCode = 400;
+    throw error;
+  }
+  if (segments[0] === 'build') {
+    const error = new Error('build/ is managed by the compiler');
+    error.statusCode = 400;
+    throw error;
+  }
+  const dir = path.resolve(projectDir);
+  const folderPath = path.resolve(dir, ...segments);
+  const relative = path.relative(dir, folderPath);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+    const error = new Error('Invalid folder name');
+    error.statusCode = 400;
+    throw error;
+  }
+  return { name: segments.join('/'), path: folderPath };
+}
+
 function resolveFile(projectDir, fileName, { allowAssets = false } = {}) {
   const raw = fileName === null || fileName === undefined || fileName === '' ? 'main.tex' : fileName;
   if (typeof raw !== 'string' || raw.includes('\0') || raw.includes('\\') || raw.startsWith('/')) {
@@ -961,6 +995,63 @@ export function createUiServer({
         throw error;
       }
       sendJson(res, 201, { ok: true, name: project.name, file: file.name, size: data.length });
+      return;
+    }
+
+    if (pathname === '/api/folder' && method === 'DELETE') {
+      if (compiling) {
+        sendJson(res, 409, { ok: false, error: 'A compile is already running.' });
+        return;
+      }
+      const project = resolveProject(url.searchParams.get('project'));
+      const folder = resolveFolder(project.dir, url.searchParams.get('folder'));
+      if (!isRealDirectory(folder.path)) {
+        sendJson(res, 404, { ok: false, error: `Folder not found: ${folder.name}` });
+        return;
+      }
+      const allTex = listProjectFiles(project.dir).filter((f) => f.endsWith('.tex'));
+      const remainingTex = allTex.filter((f) => !f.startsWith(`${folder.name}/`));
+      if (allTex.length > 0 && remainingTex.length === 0) {
+        sendJson(res, 400, { ok: false, error: 'Cannot delete the folder containing the last .tex file' });
+        return;
+      }
+      rmSync(folder.path, { recursive: true, force: true });
+      sendJson(res, 200, { ok: true, name: project.name, folder: folder.name });
+      return;
+    }
+
+    if (pathname === '/api/rename-folder' && method === 'POST') {
+      if (compiling) {
+        sendJson(res, 409, { ok: false, error: 'A compile is already running.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const project = resolveProject(body.project);
+      if (!isRealDirectory(project.dir)) {
+        sendJson(res, 404, { ok: false, error: `Project not found: ${project.name}` });
+        return;
+      }
+      const srcFolder = resolveFolder(project.dir, body.folder);
+      const dstFolder = resolveFolder(project.dir, body.newFolder);
+      if (!isRealDirectory(srcFolder.path)) {
+        sendJson(res, 404, { ok: false, error: `Folder not found: ${srcFolder.name}` });
+        return;
+      }
+      if (srcFolder.name === dstFolder.name) {
+        sendJson(res, 200, { ok: true, name: project.name, folder: dstFolder.name });
+        return;
+      }
+      if (dstFolder.name.startsWith(`${srcFolder.name}/`)) {
+        sendJson(res, 400, { ok: false, error: 'Cannot move a folder into itself' });
+        return;
+      }
+      if (pathExists(dstFolder.path)) {
+        sendJson(res, 409, { ok: false, error: `Folder already exists: ${dstFolder.name}` });
+        return;
+      }
+      mkdirSync(path.dirname(dstFolder.path), { recursive: true });
+      renameSync(srcFolder.path, dstFolder.path);
+      sendJson(res, 200, { ok: true, name: project.name, folder: dstFolder.name, previousFolder: srcFolder.name });
       return;
     }
 
