@@ -580,22 +580,11 @@ textarea {
   cursor: pointer;
 }
 
-.settings-about {
-  margin-top: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  font-size: 11.5px;
-  line-height: 1.6;
-  color: var(--muted);
-}
-
-.settings-about a,
 .help-body a {
   color: var(--accent);
   text-decoration: none;
 }
 
-.settings-about a:hover,
 .help-body a:hover {
   text-decoration: underline;
 }
