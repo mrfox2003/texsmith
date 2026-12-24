@@ -44,6 +44,8 @@
           <nav id="project-tree" class="project-tree" aria-label="Project files"></nav>
         </aside>
 
+        <div id="resizer-sidebar" class="resizer resizer-vertical" role="separator" aria-orientation="vertical" aria-label="Resize projects sidebar"></div>
+
         <section class="pane editor-pane" aria-labelledby="editor-title">
           <div class="pane-header">
             <h2 id="editor-title">main.tex</h2>
@@ -51,6 +53,8 @@
           </div>
           <div id="editor-host" class="editor-host" aria-label="LaTeX source editor"></div>
         </section>
+
+        <div id="resizer-preview" class="resizer resizer-vertical" role="separator" aria-orientation="vertical" aria-label="Resize editor and preview panes"></div>
 
         <section class="pane preview-pane" aria-label="PDF preview">
           <div class="pdf-toolbar" role="toolbar" aria-label="PDF controls">
@@ -105,6 +109,8 @@
           </div>
         </section>
       </main>
+
+      <div id="resizer-output" class="resizer resizer-horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize output panel"></div>
 
       <section class="output-panel" aria-label="Build output and issues">
         <div class="pane-header output-header">

@@ -1383,6 +1383,89 @@ async function init() {
   await loadProject(preferredProjectName());
 }
 
+const LAYOUT_STORAGE_KEY = 'texsmith.layout.v1';
+
+function initResizers() {
+  const appEl = document.querySelector('.app');
+  const workspaceEl = document.querySelector('.workspace');
+  const sidebarResizer = document.querySelector('#resizer-sidebar');
+  const previewResizer = document.querySelector('#resizer-preview');
+  const outputResizer = document.querySelector('#resizer-output');
+  if (!appEl || !workspaceEl || !sidebarResizer || !previewResizer || !outputResizer) return;
+
+  const state = { sidebarWidth: 220, editorRatio: 0.5, outputHeight: 160 };
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) || 'null');
+    if (saved && typeof saved === 'object') {
+      if (Number.isFinite(saved.sidebarWidth)) state.sidebarWidth = saved.sidebarWidth;
+      if (Number.isFinite(saved.editorRatio)) state.editorRatio = saved.editorRatio;
+      if (Number.isFinite(saved.outputHeight)) state.outputHeight = saved.outputHeight;
+    }
+  } catch {
+    // Ignore invalid storage entries.
+  }
+
+  const apply = () => {
+    const editorFr = Math.max(10, Math.round(state.editorRatio * 100));
+    const previewFr = Math.max(10, 100 - editorFr);
+    workspaceEl.style.setProperty('--sidebar-width', `${Math.round(state.sidebarWidth)}px`);
+    workspaceEl.style.setProperty('--editor-fr', `${editorFr}fr`);
+    workspaceEl.style.setProperty('--preview-fr', `${previewFr}fr`);
+    appEl.style.setProperty('--output-height', `${Math.round(state.outputHeight)}px`);
+  };
+
+  const persist = () => {
+    try {
+      localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors.
+    }
+  };
+
+  const attachDrag = (handle, onMove) => {
+    handle.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      handle.classList.add('is-dragging');
+      handle.setPointerCapture?.(event.pointerId);
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const snapshot = { ...state };
+      const move = (moveEvent) => {
+        onMove(moveEvent.clientX - startX, moveEvent.clientY - startY, snapshot);
+        apply();
+      };
+      const up = () => {
+        handle.classList.remove('is-dragging');
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+        persist();
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+    });
+  };
+
+  attachDrag(sidebarResizer, (dx, _dy, snap) => {
+    state.sidebarWidth = Math.max(150, Math.min(480, snap.sidebarWidth + dx));
+  });
+
+  attachDrag(previewResizer, (dx, _dy, snap) => {
+    const available = Math.max(420, workspaceEl.clientWidth - state.sidebarWidth - 10);
+    const nextPx = snap.editorRatio * available + dx;
+    state.editorRatio = Math.max(0.2, Math.min(0.8, nextPx / available));
+  });
+
+  attachDrag(outputResizer, (_dx, dy, snap) => {
+    const maxHeight = Math.max(140, Math.floor(window.innerHeight * 0.55));
+    state.outputHeight = Math.max(88, Math.min(maxHeight, snap.outputHeight - dy));
+  });
+
+  apply();
+}
+
 updatePdfControls();
 renderDiagnostics([]);
+initResizers();
 init();
