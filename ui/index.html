@@ -27,6 +27,95 @@
             <h1>TeXsmith</h1>
             <span class="project-path">Local-first LaTeX studio</span>
           </div>
+          <nav id="app-menubar" class="app-menubar" aria-label="Application menu">
+            <div class="menu-wrap">
+              <button class="menubar-btn" type="button" data-app-menu="menu-file" aria-haspopup="menu" aria-expanded="false">File</button>
+              <div id="menu-file" class="menubar-popover" role="menu" hidden>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="new-project">New project…</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="upload-project">Upload project folder…</button>
+                <div class="toolbar-menu-divider"></div>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="new-file">New file…</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="upload-file">Upload file…</button>
+                <div class="toolbar-menu-divider"></div>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="save"><span>Save</span><kbd>Ctrl+S</kbd></button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="snapshot">Save snapshot</button>
+                <div class="toolbar-menu-divider"></div>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="compile"><span>Recompile</span><kbd>Ctrl+Enter</kbd></button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="clean-compile">Clean &amp; Recompile</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="save-pdf">Save PDF…</button>
+              </div>
+            </div>
+            <div class="menu-wrap">
+              <button class="menubar-btn" type="button" data-app-menu="menu-edit" aria-haspopup="menu" aria-expanded="false">Edit</button>
+              <div id="menu-edit" class="menubar-popover" role="menu" hidden>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="undo"><span>Undo</span><kbd>Ctrl+Z</kbd></button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="redo"><span>Redo</span><kbd>Ctrl+Y</kbd></button>
+                <div class="toolbar-menu-divider"></div>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="find"><span>Find &amp; replace</span><kbd>Ctrl+F</kbd></button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="comment"><span>Toggle comment</span><kbd>Ctrl+/</kbd></button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="search-files">Search in files</button>
+              </div>
+            </div>
+            <div class="menu-wrap">
+              <button class="menubar-btn" type="button" data-app-menu="menu-insert" aria-haspopup="menu" aria-expanded="false">Insert</button>
+              <div id="menu-insert" class="menubar-popover" role="menu" hidden>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="insert-section">Section</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="insert-subsection">Subsection</button>
+                <div class="toolbar-menu-divider"></div>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="insert-equation">Equation</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="insert-figure">Figure</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="insert-table">Table</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="insert-itemize">Bullet list</button>
+                <div class="toolbar-menu-divider"></div>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="insert-link">Link (\href)</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="insert-cite">Citation (\cite)</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="insert-ref">Reference (\ref)</button>
+              </div>
+            </div>
+            <div class="menu-wrap">
+              <button class="menubar-btn" type="button" data-app-menu="menu-view" aria-haspopup="menu" aria-expanded="false">View</button>
+              <div id="menu-view" class="menubar-popover" role="menu" hidden>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="layout-split">Split view</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="layout-editor">Editor only</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="layout-pdf">PDF only</button>
+                <div class="toolbar-menu-divider"></div>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="toggle-sidebar">Toggle sidebar</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="toggle-output">Toggle output</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="toggle-issues">Toggle issues</button>
+                <div class="toolbar-menu-divider"></div>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="fit-width">Fit width</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="fit-page">Fit page</button>
+                <div class="toolbar-menu-divider"></div>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="theme-light">Light theme</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="theme-dark">Dark theme</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="theme-system">System theme</button>
+              </div>
+            </div>
+            <div class="menu-wrap">
+              <button class="menubar-btn" type="button" data-app-menu="menu-format" aria-haspopup="menu" aria-expanded="false">Format</button>
+              <div id="menu-format" class="menubar-popover" role="menu" hidden>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="format-bold">Bold (\textbf)</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="format-italic">Italic (\textit)</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="format-math">Inline math ($...$)</button>
+                <div class="toolbar-menu-divider"></div>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="insert-section">Section heading</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="insert-subsection">Subsection heading</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="insert-subsubsection">Subsubsection heading</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="insert-paragraph">Paragraph heading</button>
+                <div class="toolbar-menu-divider"></div>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="open-settings">Document fonts…</button>
+              </div>
+            </div>
+            <div class="menu-wrap">
+              <button class="menubar-btn" type="button" data-app-menu="menu-help" aria-haspopup="menu" aria-expanded="false">Help</button>
+              <div id="menu-help" class="menubar-popover" role="menu" hidden>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="help-shortcuts">Keyboard shortcuts</button>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="help-engines">Compiler &amp; engines</button>
+                <div class="toolbar-menu-divider"></div>
+                <button class="toolbar-menu-item" type="button" role="menuitem" data-app-action="help-about">About TeXsmith</button>
+              </div>
+            </div>
+          </nav>
         </div>
         <div class="actions">
           <div class="layout-switcher" role="group" aria-label="Workspace layout">
@@ -416,6 +505,16 @@
         <div class="dialog-actions">
           <button id="history-close" class="button button-secondary" type="button">Close</button>
           <button id="history-restore" class="button button-primary" type="button">Restore snapshot</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="help-dialog" class="dialog" aria-labelledby="help-dialog-title">
+      <div class="dialog-card">
+        <h2 id="help-dialog-title">Keyboard shortcuts</h2>
+        <div id="help-dialog-body" class="help-body"></div>
+        <div class="dialog-actions">
+          <button id="help-close" class="button button-primary" type="button">Close</button>
         </div>
       </div>
     </dialog>

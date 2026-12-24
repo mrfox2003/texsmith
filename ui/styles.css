@@ -35,7 +35,8 @@
   --info-color: #1d4ed8;
   --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.14);
   --glass-bg: rgba(248, 250, 252, 0.72);
-  --glass-popover-bg: rgba(255, 255, 255, 0.78);
+  --glass-popover-bg: rgba(246, 253, 249, 0.96);
+  --glass-popover-border: rgba(20, 122, 61, 0.22);
   --glass-sidebar-bg: rgba(255, 255, 255, 0.62);
   --ambient-glow: radial-gradient(circle at 12% 0%, rgba(20, 122, 61, 0.14), transparent 38%),
     radial-gradient(circle at 82% 8%, rgba(59, 130, 246, 0.10), transparent 36%),
@@ -81,7 +82,8 @@
   --info-color: #93c5fd;
   --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55);
   --glass-bg: rgba(22, 27, 34, 0.70);
-  --glass-popover-bg: rgba(30, 38, 48, 0.78);
+  --glass-popover-bg: rgba(18, 28, 26, 0.96);
+  --glass-popover-border: rgba(34, 197, 94, 0.28);
   --glass-sidebar-bg: rgba(22, 27, 34, 0.62);
   --ambient-glow: radial-gradient(circle at 12% 0%, rgba(34, 197, 94, 0.22), transparent 38%),
     radial-gradient(circle at 82% 8%, rgba(56, 189, 248, 0.16), transparent 36%),
@@ -2465,9 +2467,16 @@ body {
 }
 
 .ed-popover,
-.toolbar-popover,
+.toolbar-popover {
+  background: var(--glass-popover-bg);
+  border-color: var(--glass-popover-border);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+
 .dialog {
   background: var(--glass-popover-bg);
+  border-color: var(--glass-popover-border);
   backdrop-filter: blur(18px) saturate(160%);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
 }
@@ -2475,4 +2484,115 @@ body {
 .dialog::backdrop {
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
+}
+
+/* ===== Topbar Application Menu Bar ===== */
+
+.topbar {
+  position: relative;
+  z-index: 40;
+}
+
+.app-menubar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 10px;
+}
+
+.menu-wrap {
+  position: relative;
+}
+
+.menubar-btn {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.menubar-btn:hover,
+.menubar-btn[aria-expanded="true"] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.menubar-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.menubar-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  min-width: 220px;
+  padding: 5px;
+  border: 1px solid var(--glass-popover-border);
+  border-radius: 10px;
+  background: var(--glass-popover-bg);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(34, 197, 94, 0.08);
+}
+
+.menubar-popover .toolbar-menu-item:hover {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.menubar-popover kbd {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 400;
+}
+
+.help-body {
+  margin: 10px 0 18px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.shortcut-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  align-items: center;
+}
+
+.shortcut-grid kbd {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: center;
+}
+
+.help-code {
+  display: block;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  word-break: break-word;
+}
+
+@media (max-width: 1080px) {
+  .app-menubar {
+    display: none;
+  }
 }

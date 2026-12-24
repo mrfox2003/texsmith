@@ -2805,6 +2805,175 @@ function initThemeToggle() {
   apply();
 }
 
+function initAppMenubar() {
+  const menubar = document.querySelector('#app-menubar');
+  const helpDialog = document.querySelector('#help-dialog');
+  const helpTitle = document.querySelector('#help-dialog-title');
+  const helpBody = document.querySelector('#help-dialog-body');
+  const helpClose = document.querySelector('#help-close');
+  if (!menubar) return;
+
+  const closeMenus = () => {
+    for (const pop of menubar.querySelectorAll('.menubar-popover')) pop.hidden = true;
+    for (const btn of menubar.querySelectorAll('.menubar-btn')) btn.setAttribute('aria-expanded', 'false');
+  };
+
+  const openHelp = (title, html) => {
+    if (!helpDialog || !helpTitle || !helpBody) return;
+    helpTitle.textContent = title;
+    helpBody.innerHTML = html;
+    helpDialog.showModal();
+  };
+
+  const openRailPanel = (panel) => {
+    const btn = document.querySelector(`.rail-btn[data-panel="${panel}"]`);
+    if (!btn) return;
+    const workspaceEl = document.querySelector('.workspace');
+    if (workspaceEl?.dataset.sidebarCollapsed === 'true' || !btn.classList.contains('is-active')) {
+      btn.click();
+    }
+  };
+
+  const setThemePref = (pref) => {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, pref);
+    } catch {
+      // Ignore quota errors.
+    }
+    const resolved = resolveTheme(pref);
+    document.documentElement.dataset.theme = resolved;
+    editorApi?.setTheme?.(resolved);
+    const select = document.querySelector('#settings-theme');
+    if (select) select.value = pref;
+    const button = document.querySelector('#theme-toggle');
+    if (button) {
+      button.innerHTML = THEME_ICONS[pref];
+      button.title = `Theme: ${THEME_LABELS[pref]} (click to switch)`;
+      button.setAttribute('aria-label', `Theme: ${THEME_LABELS[pref]}`);
+    }
+  };
+
+  const actions = {
+    'new-project': () => newProjectButton?.click(),
+    'upload-project': () => uploadProjectButton?.click(),
+    'new-file': () => currentProject && openInputDialog({ mode: 'file', project: currentProject }),
+    'upload-file': () => currentProject && chooseUploadFile(currentProject),
+    save: () => saveFileOnly(),
+    snapshot: () => {
+      openRailPanel('history');
+      document.querySelector('#save-snapshot-button')?.click();
+    },
+    compile: () => compileProject(),
+    'clean-compile': async () => {
+      await cleanProject();
+      await compileProject();
+    },
+    'save-pdf': () => savePdf(),
+    undo: () => editorApi?.undo?.(),
+    redo: () => editorApi?.redo?.(),
+    find: () => editorApi?.openSearch?.(),
+    comment: () => editorApi?.focus?.(),
+    'search-files': () => {
+      openRailPanel('search');
+      setTimeout(() => document.querySelector('#project-search-input')?.focus(), 30);
+    },
+    'insert-section': () => editorApi?.wrapSelection('\\section{', '}', 'Title'),
+    'insert-subsection': () => editorApi?.wrapSelection('\\subsection{', '}', 'Title'),
+    'insert-subsubsection': () => editorApi?.wrapSelection('\\subsubsection{', '}', 'Title'),
+    'insert-paragraph': () => editorApi?.wrapSelection('\\paragraph{', '}', 'Title'),
+    'insert-equation': () => editorApi?.insertSnippet('\\begin{equation}\n  \n\\end{equation}\n', 19),
+    'insert-figure': () => editorApi?.insertSnippet('\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{image.png}\n  \\caption{Caption}\n  \\label{fig:label}\n\\end{figure}\n', 56),
+    'insert-table': () => editorApi?.insertSnippet('\\begin{table}[htbp]\n  \\centering\n  \\caption{Caption}\n  \\label{tab:label}\n  \\begin{tabular}{ll}\n    A & B \\\\\n    C & D \\\\\n  \\end{tabular}\n\\end{table}\n', 44),
+    'insert-itemize': () => editorApi?.insertSnippet('\\begin{itemize}\n  \\item \n\\end{itemize}\n', 24),
+    'insert-link': () => editorApi?.wrapSelection('\\href{https://example.com}{', '}', 'link text'),
+    'insert-cite': () => editorApi?.wrapSelection('\\cite{', '}', 'key'),
+    'insert-ref': () => editorApi?.wrapSelection('\\ref{', '}', 'label'),
+    'layout-split': () => document.querySelector('.layout-btn[data-layout="split"]')?.click(),
+    'layout-editor': () => document.querySelector('.layout-btn[data-layout="editor"]')?.click(),
+    'layout-pdf': () => document.querySelector('.layout-btn[data-layout="pdf"]')?.click(),
+    'toggle-sidebar': () => {
+      const active = document.querySelector('.rail-btn.is-active') || document.querySelector('.rail-btn[data-panel="files"]');
+      active?.click();
+    },
+    'toggle-output': () => toggleOutputTab('output'),
+    'toggle-issues': () => toggleOutputTab('issues'),
+    'fit-width': () => applyFitMode('width'),
+    'fit-page': () => applyFitMode('page'),
+    'theme-light': () => setThemePref('light'),
+    'theme-dark': () => setThemePref('dark'),
+    'theme-system': () => setThemePref('system'),
+    'format-bold': () => editorApi?.wrapSelection('\\textbf{', '}', 'text'),
+    'format-italic': () => editorApi?.wrapSelection('\\textit{', '}', 'text'),
+    'format-math': () => editorApi?.wrapSelection('$', '$', 'x'),
+    'open-settings': () => openRailPanel('settings'),
+    'help-shortcuts': () => openHelp('Keyboard shortcuts', `
+      <div class="shortcut-grid">
+        <kbd>Ctrl + S</kbd><span>Save current file (auto-saves after 700ms idle)</span>
+        <kbd>Ctrl + Enter</kbd><span>Recompile project</span>
+        <kbd>Ctrl + F</kbd><span>Find &amp; replace in editor</span>
+        <kbd>Ctrl + /</kbd><span>Toggle % line comment</span>
+        <kbd>Ctrl + Z / Y</kbd><span>Undo / Redo</span>
+        <kbd>Ctrl + Scroll</kbd><span>Zoom PDF preview</span>
+        <kbd>Double-click PDF</kbd><span>Inverse SyncTeX jump to source line</span>
+      </div>
+    `),
+    'help-engines': async () => {
+      try {
+        const data = await request('/api/engines');
+        const e = data.engines || {};
+        const badge = (ok) => (ok ? '✓ Installed' : '✗ Missing');
+        openHelp('Compiler & engines', `
+          <div class="shortcut-grid">
+            <strong>pdfLaTeX</strong><span>${badge(e.pdflatex)}</span>
+            <strong>XeLaTeX</strong><span>${badge(e.xelatex)}</span>
+            <strong>LuaLaTeX</strong><span>${badge(e.lualatex)}</span>
+          </div>
+          <p class="muted" style="margin-top:14px">One-shot Ubuntu/Debian setup:</p>
+          <code class="help-code">sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-bibtex-extra texlive-xetex texlive-luatex latexmk</code>
+        `);
+      } catch (error) {
+        openHelp('Compiler & engines', `<p>${error.message}</p>`);
+      }
+    },
+    'help-about': () => openHelp('About TeXsmith', `
+      <p><strong>TeXsmith</strong> — Local-first LaTeX studio.</p>
+      <p class="muted">Runs entirely offline on <code>127.0.0.1</code> with <code>-no-shell-escape</code> enabled on every compiler engine.</p>
+    `),
+  };
+
+  menubar.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-app-menu]');
+    if (btn) {
+      const pop = document.getElementById(btn.dataset.appMenu);
+      const willOpen = pop?.hidden;
+      closeMenus();
+      if (pop && willOpen) {
+        pop.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+      }
+      return;
+    }
+
+    const item = event.target.closest('[data-app-action]');
+    if (!item) return;
+    closeMenus();
+    actions[item.dataset.appAction]?.();
+  });
+
+  helpClose?.addEventListener('click', () => {
+    if (helpDialog?.open) helpDialog.close();
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!menubar.contains(event.target)) closeMenus();
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeMenus();
+  });
+}
+
+initAppMenubar();
 initThemeToggle();
 initEngineAvailability();
 initDocumentFontSetting();
