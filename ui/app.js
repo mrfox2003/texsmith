@@ -3322,6 +3322,26 @@ function initAppMenubar() {
         <kbd>Double-click PDF</kbd><span>Inverse SyncTeX jump to source line</span>
       </div>
     `),
+    'help-report': () => openHelp('Report a bug / Contribute', `
+      <div class="faq-list">
+        <div class="faq-item">
+          <strong style="display:block;margin-bottom:6px;font-size:13px">Report a bug</strong>
+          <ol style="margin:0;padding-left:18px;font-size:12px;line-height:1.6;color:var(--muted)">
+            <li>Use <strong>Copy issues</strong> or <strong>Copy output</strong> in the Output drawer (or check <code>%TEMP%\\texsmith-startup.log</code> on Windows if the app won't open).</li>
+            <li>Open a new issue at <a href="https://github.com/mrfox2003/texsmith/issues/new" target="_blank" rel="noopener noreferrer">github.com/mrfox2003/texsmith/issues/new</a>.</li>
+            <li>Include your <strong>OS</strong>, <strong>TeXsmith version</strong> (${cachedAppVersion ? `v${cachedAppVersion}` : 'from About'}), <strong>compiler engine</strong>, steps to reproduce, and the copied log.</li>
+          </ol>
+        </div>
+        <div class="faq-item">
+          <strong style="display:block;margin-bottom:6px;font-size:13px">Contribute &amp; collaborate</strong>
+          <ol style="margin:0;padding-left:18px;font-size:12px;line-height:1.6;color:var(--muted)">
+            <li>Fork the repository at <a href="https://github.com/mrfox2003/texsmith" target="_blank" rel="noopener noreferrer">github.com/mrfox2003/texsmith</a>.</li>
+            <li>Create a branch, make your changes, and run <code>npm test</code>.</li>
+            <li>Open a Pull Request — bug fixes, UI improvements, docs, and feature ideas are all welcome!</li>
+          </ol>
+        </div>
+      </div>
+    `),
     'help-faq': () => openHelp('Troubleshooting & FAQ', `
       <div class="faq-list">
         <details class="faq-item" open>
