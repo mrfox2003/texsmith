@@ -3171,11 +3171,21 @@ function initAppMenubar() {
     for (const btn of menubar.querySelectorAll('.menubar-btn')) btn.setAttribute('aria-expanded', 'false');
   };
 
-  const openHelp = (title, html) => {
+  const openHelp = (title, html, { footerLeft = null } = {}) => {
     if (!helpDialog || !helpTitle || !helpBody) return;
     helpTitle.textContent = title;
     helpBody.innerHTML = html;
+    const actions = helpDialog.querySelector('.dialog-actions');
+    if (actions) {
+      for (const old of actions.querySelectorAll('.help-footer-left')) old.remove();
+      if (footerLeft) {
+        footerLeft.classList.add('help-footer-left');
+        actions.prepend(footerLeft);
+      }
+      actions.classList.toggle('has-left', Boolean(footerLeft));
+    }
     helpDialog.showModal();
+    helpClose?.focus();
   };
 
   const openRailPanel = (panel) => {
@@ -3329,15 +3339,71 @@ function initAppMenubar() {
         openHelp('Compiler & engines', `<p>${error.message}</p>`);
       }
     },
-    'help-about': () => openHelp('About TeXsmith', `
-      <p><strong>TeXsmith</strong> — Local-first LaTeX studio.</p>
-      <p class="muted">Runs entirely offline on <code>127.0.0.1</code> with <code>-no-shell-escape</code> enabled on every compiler engine.</p>
-      <div class="shortcut-grid" style="margin-top:12px">
-        <strong>Developer</strong><span>Niranjan BR</span>
-        <strong>GitHub</strong><a href="https://github.com/mrfox2003" target="_blank" rel="noopener noreferrer">@mrfox2003</a>
-        <strong>Repository</strong><a href="https://github.com/mrfox2003/texsmith" target="_blank" rel="noopener noreferrer">github.com/mrfox2003/texsmith</a>
-      </div>
-    `),
+    'help-about': () => {
+      const APP_VERSION = '0.1.0';
+      const checkBtn = document.createElement('button');
+      checkBtn.id = 'about-check-updates';
+      checkBtn.className = 'button button-secondary';
+      checkBtn.type = 'button';
+      checkBtn.textContent = 'Check for updates';
+
+      openHelp('About TeXsmith', `
+        <div class="about-hero">
+          <img class="about-logo" src="/logo.png" alt="TeXsmith" width="44" height="44" />
+          <div>
+            <div class="about-name">TeXsmith <span class="about-version">v${APP_VERSION}</span></div>
+            <div class="about-tagline">Local-first LaTeX authoring studio</div>
+          </div>
+        </div>
+        <p class="about-desc">
+          Write, organize, and compile LaTeX documents privately on your own machine — with real-time PDF preview, SyncTeX navigation, diagnostics, and local version history.
+        </p>
+        <div class="shortcut-grid" style="margin-top:12px">
+          <strong>Developer</strong><span>Niranjan BR</span>
+          <strong>GitHub</strong><a href="https://github.com/mrfox2003" target="_blank" rel="noopener noreferrer">@mrfox2003</a>
+          <strong>Repository</strong><a href="https://github.com/mrfox2003/texsmith" target="_blank" rel="noopener noreferrer">github.com/mrfox2003/texsmith</a>
+        </div>
+        <p id="about-update-status" class="about-update-status" hidden></p>
+      `, { footerLeft: checkBtn });
+
+      const statusEl = document.querySelector('#about-update-status');
+      checkBtn.addEventListener('click', async () => {
+        checkBtn.disabled = true;
+        if (statusEl) {
+          statusEl.hidden = false;
+          statusEl.textContent = 'Checking…';
+        }
+        try {
+          const res = await fetch('https://api.github.com/repos/mrfox2003/texsmith/releases/latest', {
+            cache: 'no-store',
+          });
+          if (res.status === 404) {
+            if (statusEl) {
+              statusEl.innerHTML = 'No releases published yet. <a href="https://github.com/mrfox2003/texsmith/releases" target="_blank" rel="noopener noreferrer">View releases</a>';
+            }
+            return;
+          }
+          if (!res.ok) {
+            if (statusEl) statusEl.textContent = `Could not check (HTTP ${res.status}).`;
+            return;
+          }
+          const data = await res.json();
+          const latest = String(data.tag_name || '').replace(/^v/i, '');
+          if (latest && latest !== APP_VERSION) {
+            const url = data.html_url || 'https://github.com/mrfox2003/texsmith/releases';
+            if (statusEl) {
+              statusEl.innerHTML = `Update available: <strong>v${latest}</strong> — <a href="${url}" target="_blank" rel="noopener noreferrer">Download</a>`;
+            }
+          } else {
+            if (statusEl) statusEl.textContent = `You're up to date (v${APP_VERSION}).`;
+          }
+        } catch {
+          if (statusEl) statusEl.textContent = 'Offline — could not reach GitHub.';
+        } finally {
+          checkBtn.disabled = false;
+        }
+      });
+    },
   };
 
   menubar.addEventListener('click', (event) => {
