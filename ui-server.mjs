@@ -538,6 +538,23 @@ function runSynctex(args, { cwd, env }) {
   });
 }
 
+function checkEngineAvailable(engine, env) {
+  const probe = spawnSync(engine, ['--version'], {
+    env,
+    stdio: 'ignore',
+    timeout: 3000,
+  });
+  return !probe.error && probe.status === 0;
+}
+
+function detectEngines(env) {
+  return {
+    pdflatex: checkEngineAvailable('pdflatex', env),
+    xelatex: checkEngineAvailable('xelatex', env),
+    lualatex: checkEngineAvailable('lualatex', env),
+  };
+}
+
 function parseTimeoutMs(value) {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_COMPILE_TIMEOUT_MS;
@@ -732,6 +749,11 @@ export function createUiServer({
     if (method === 'GET' && pathname === '/favicon.ico') {
       res.writeHead(204);
       res.end();
+      return;
+    }
+
+    if (pathname === '/api/engines' && method === 'GET') {
+      sendJson(res, 200, { ok: true, engines: detectEngines(env) });
       return;
     }
 

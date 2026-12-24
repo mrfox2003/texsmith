@@ -837,3 +837,21 @@ test('creates, lists, reads, and restores local file history snapshots', async (
   assert.equal(rData.source, 'version 1\n');
   assert.equal(readFileSync(path.join(projectDir, 'main.tex'), 'utf8'), 'version 1\n');
 });
+
+test('reports installed compiler engines via GET /api/engines', async (t) => {
+  const { projectDir, projectsDir, env } = createFixture(t);
+  const engineBin = mkdtempSync(path.join(tmpdir(), 'texsmith-engines-bin-'));
+  t.after(() => rmSync(engineBin, { recursive: true, force: true }));
+  writeFileSync(path.join(engineBin, 'pdflatex'), '#!/bin/sh\nexit 0\n');
+  chmodSync(path.join(engineBin, 'pdflatex'), 0o755);
+
+  const baseUrl = await startServer(t, {
+    projectDir,
+    projectsDir,
+    env: { ...env, PATH: engineBin },
+  });
+
+  const data = await (await fetch(`${baseUrl}/api/engines`)).json();
+  assert.equal(data.ok, true);
+  assert.deepEqual(data.engines, { pdflatex: true, xelatex: false, lualatex: false });
+});
