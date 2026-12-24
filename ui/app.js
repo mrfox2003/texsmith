@@ -6,6 +6,9 @@ const saveButton = document.querySelector('#save-button');
 const downloadPdfButton = document.querySelector('#download-pdf-button');
 const compileButton = document.querySelector('#compile-button');
 const outputEl = document.querySelector('#output');
+const outputPanel = document.querySelector('#output-panel');
+const outputResizerEl = document.querySelector('#resizer-output');
+const previewPane = document.querySelector('.preview-pane');
 const issuesList = document.querySelector('#issues-list');
 const issuesCount = document.querySelector('#issues-count');
 const tabOutput = document.querySelector('#tab-output');
@@ -83,6 +86,8 @@ let currentProject = '';
 let currentFile = 'main.tex';
 let currentFileMtimeMs = null;
 let currentDiagnostics = [];
+let outputDrawerOpen = false;
+let activeOutputTab = 'output';
 let pendingJumpLine = null;
 let pendingTarget = null;
 let inputTarget = null;
@@ -116,14 +121,33 @@ function setOutput(text) {
   outputEl.scrollTop = outputEl.scrollHeight;
 }
 
-function setOutputTab(tab) {
+function setOutputDrawer(open, tab = activeOutputTab) {
+  outputDrawerOpen = open;
+  activeOutputTab = tab;
   const showIssues = tab === 'issues';
-  tabOutput.classList.toggle('is-active', !showIssues);
-  tabOutput.setAttribute('aria-selected', String(!showIssues));
-  tabIssues.classList.toggle('is-active', showIssues);
-  tabIssues.setAttribute('aria-selected', String(showIssues));
+
+  previewPane.classList.toggle('is-output-open', open);
+  outputPanel.hidden = !open;
+  outputResizerEl.hidden = !open;
+
+  tabOutput.classList.toggle('is-active', open && !showIssues);
+  tabOutput.setAttribute('aria-selected', String(open && !showIssues));
+  tabIssues.classList.toggle('is-active', open && showIssues);
+  tabIssues.setAttribute('aria-selected', String(open && showIssues));
   outputEl.hidden = showIssues;
   issuesList.hidden = !showIssues;
+}
+
+function setOutputTab(tab) {
+  setOutputDrawer(true, tab);
+}
+
+function toggleOutputTab(tab) {
+  if (outputDrawerOpen && activeOutputTab === tab) {
+    setOutputDrawer(false, tab);
+  } else {
+    setOutputDrawer(true, tab);
+  }
 }
 
 function renderDiagnostics(items = []) {
@@ -931,6 +955,7 @@ async function savePdf() {
     renderDiagnostics(data.diagnostics);
     if (data.durationMs != null) {
       buildMeta.textContent = `${(data.durationMs / 1000).toFixed(2)}s`;
+      buildMeta.hidden = false;
     }
 
     if (!data.ok) {
@@ -980,6 +1005,7 @@ async function compileProject() {
     renderDiagnostics(data.diagnostics);
     if (data.durationMs != null) {
       buildMeta.textContent = `${(data.durationMs / 1000).toFixed(2)}s`;
+      buildMeta.hidden = false;
     }
     if (data.ok) {
       const rendered = await loadPdf({ fitWidth: !pdfDocument });
@@ -1045,8 +1071,8 @@ saveButton.addEventListener('click', savePdf);
 downloadPdfButton.addEventListener('click', savePdf);
 compileButton.addEventListener('click', compileProject);
 cleanButton.addEventListener('click', cleanProject);
-tabOutput.addEventListener('click', () => setOutputTab('output'));
-tabIssues.addEventListener('click', () => setOutputTab('issues'));
+tabOutput.addEventListener('click', () => toggleOutputTab('output'));
+tabIssues.addEventListener('click', () => toggleOutputTab('issues'));
 issuesList.addEventListener('click', async (event) => {
   const row = event.target.closest('.issue-row');
   if (!row || row.disabled) return;
@@ -1388,10 +1414,11 @@ const LAYOUT_STORAGE_KEY = 'texsmith.layout.v1';
 function initResizers() {
   const appEl = document.querySelector('.app');
   const workspaceEl = document.querySelector('.workspace');
+  const previewPaneEl = document.querySelector('.preview-pane');
   const sidebarResizer = document.querySelector('#resizer-sidebar');
   const previewResizer = document.querySelector('#resizer-preview');
   const outputResizer = document.querySelector('#resizer-output');
-  if (!appEl || !workspaceEl || !sidebarResizer || !previewResizer || !outputResizer) return;
+  if (!appEl || !workspaceEl || !previewPaneEl || !sidebarResizer || !previewResizer || !outputResizer) return;
 
   const state = { sidebarWidth: 220, editorRatio: 0.5, outputHeight: 160 };
   try {
@@ -1411,7 +1438,7 @@ function initResizers() {
     workspaceEl.style.setProperty('--sidebar-width', `${Math.round(state.sidebarWidth)}px`);
     workspaceEl.style.setProperty('--editor-fr', `${editorFr}fr`);
     workspaceEl.style.setProperty('--preview-fr', `${previewFr}fr`);
-    appEl.style.setProperty('--output-height', `${Math.round(state.outputHeight)}px`);
+    previewPaneEl.style.setProperty('--output-height', `${Math.round(state.outputHeight)}px`);
   };
 
   const persist = () => {
@@ -1458,7 +1485,7 @@ function initResizers() {
   });
 
   attachDrag(outputResizer, (_dx, dy, snap) => {
-    const maxHeight = Math.max(140, Math.floor(window.innerHeight * 0.55));
+    const maxHeight = Math.max(140, Math.floor((previewPaneEl.clientHeight || window.innerHeight) * 0.65));
     state.outputHeight = Math.max(88, Math.min(maxHeight, snap.outputHeight - dy));
   });
 

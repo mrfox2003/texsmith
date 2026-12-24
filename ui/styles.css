@@ -43,9 +43,8 @@ textarea {
 }
 
 .app {
-  --output-height: 160px;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) 5px var(--output-height);
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100vh;
 }
 
@@ -504,7 +503,14 @@ textarea {
 }
 
 .preview-pane {
+  --output-height: 180px;
+  display: grid;
+  grid-template-rows: auto minmax(120px, 1fr);
   background: #2f3a4c;
+}
+
+.preview-pane.is-output-open {
+  grid-template-rows: auto minmax(120px, 1fr) 5px var(--output-height);
 }
 
 .pdf-toolbar {
@@ -580,6 +586,52 @@ textarea {
 .toolbar-spacer {
   flex: 1 1 auto;
   min-width: 8px;
+}
+
+.toolbar-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  flex: 0 0 auto;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.toolbar-tab-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.toolbar-tab-button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.toolbar-tab-button.is-active {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.toolbar-tab-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.toolbar-tab-button:focus-visible {
+  outline: 2px solid #8bd3ff;
+  outline-offset: 2px;
 }
 
 .pdf-control-group {
@@ -937,7 +989,7 @@ textarea {
 
 @media (max-width: 900px) {
   .app {
-    grid-template-rows: auto auto 0 var(--output-height, 160px);
+    grid-template-rows: auto auto;
     height: auto;
     min-height: 100vh;
   }
@@ -958,7 +1010,15 @@ textarea {
 
   .workspace {
     grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(360px, 55vh) minmax(420px, 65vh);
+    grid-template-rows: auto minmax(360px, 55vh) minmax(500px, 75vh);
+  }
+
+  .preview-pane {
+    grid-template-rows: auto minmax(320px, 1fr);
+  }
+
+  .preview-pane.is-output-open {
+    grid-template-rows: auto minmax(260px, 1fr) 0 var(--output-height, 180px);
   }
 
   .resizer {
