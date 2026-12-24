@@ -1,3 +1,8 @@
+!macro NSIS_HOOK_PREINSTALL
+  ; Stop any leftover bundled Node sidecar before overwriting binaries\node-runtime.exe.
+  nsExec::ExecToLog 'taskkill /F /IM node-runtime.exe /T'
+!macroend
+
 !macro NSIS_HOOK_POSTUNINSTALL
   ; Do not prompt during silent uninstalls or automated app updates.
   IfSilent skip_texsmith_uninstall_hooks

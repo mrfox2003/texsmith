@@ -87,14 +87,14 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           mkdir -p release-assets
-          find artifacts -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.exe.sig' \) -exec cp -v {} release-assets/ \;
+          find artifacts -type f \( \( -name '*.exe' ! -name 'node-runtime.exe' \) -o -name '*.deb' -o \( -name '*.exe.sig' ! -name 'node-runtime.exe.sig' \) \) -exec cp -v {} release-assets/ \;
           ls -lh release-assets/
           test -n "$(find release-assets -type f)"
           node -e '
             const fs = require("fs");
             const path = require("path");
             const files = fs.readdirSync("release-assets");
-            const exe = files.find((f) => f.endsWith(".exe"));
+            const exe = files.find((f) => f.endsWith(".exe") && f !== "node-runtime.exe");
             const sig = exe && files.includes(exe + ".sig") ? fs.readFileSync(path.join("release-assets", exe + ".sig"), "utf8").trim() : "";
             const version = process.env.TAG.replace(/^v/i, "");
             if (exe && sig) {
