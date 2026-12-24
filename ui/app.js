@@ -50,6 +50,7 @@ const ZOOM_STEP = 0.1;
 const TREE_ICONS = {
   plus: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>',
   upload: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4" /><path d="m7 9 5-5 5 5" /><path d="M5 20h14" /></svg>',
+  rename: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" /></svg>',
   trash: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V4h6v3" /><path d="M6 7l1 13h10l1-13" /><path d="M10 11v5" /><path d="M14 11v5" /></svg>',
 };
 const BINARY_ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.pdf', '.eps']);
@@ -497,6 +498,7 @@ function appendFolderNodes(container, projectName, node, prefix = '', depth = 0)
       const actions = document.createElement('div');
       actions.className = 'tree-file-actions';
       actions.append(
+        createTreeAction({ action: 'rename-file', project: projectName, file: fileEntry.path, label: `Rename ${fileEntry.path}`, icon: TREE_ICONS.rename }),
         createTreeAction({ action: 'delete-file', project: projectName, file: fileEntry.path, label: `Delete ${fileEntry.path}`, icon: TREE_ICONS.trash, danger: true }),
       );
       fileRow.appendChild(actions);
@@ -535,6 +537,7 @@ function renderTree() {
       projectActions.append(
         createTreeAction({ action: 'new-file', project: project.name, label: `New file in ${project.name}`, icon: TREE_ICONS.plus }),
         createTreeAction({ action: 'upload-file', project: project.name, label: `Upload file to ${project.name}`, icon: TREE_ICONS.upload }),
+        createTreeAction({ action: 'rename-project', project: project.name, label: `Rename project ${project.name}`, icon: TREE_ICONS.rename }),
       );
       if (projects.length > 1) {
         projectActions.appendChild(createTreeAction({ action: 'delete-project', project: project.name, label: `Delete project ${project.name}`, icon: TREE_ICONS.trash, danger: true }));
@@ -664,24 +667,38 @@ async function saveCurrentSource() {
   );
 }
 
-function openInputDialog({ mode, project = '' }) {
-  inputTarget = { mode, project };
+function openInputDialog({ mode, project = '', file = '' }) {
+  inputTarget = { mode, project, file };
   showDialogError(inputError, '');
-  inputValue.value = '';
   if (mode === 'project') {
     inputTitle.textContent = 'New project';
     inputLabel.textContent = 'Project name';
     inputValue.placeholder = 'my-paper';
+    inputValue.value = '';
     inputConfirm.textContent = 'Create project';
+  } else if (mode === 'rename-project') {
+    inputTitle.textContent = 'Rename project';
+    inputLabel.textContent = `New name for "${project}"`;
+    inputValue.placeholder = project;
+    inputValue.value = project;
+    inputConfirm.textContent = 'Rename';
+  } else if (mode === 'rename-file') {
+    inputTitle.textContent = 'Rename or move file';
+    inputLabel.textContent = `New path in ${project}`;
+    inputValue.placeholder = file;
+    inputValue.value = file;
+    inputConfirm.textContent = 'Rename';
   } else {
     inputTitle.textContent = 'New file';
-    inputLabel.textContent = `File name in ${project}`;
-    inputValue.placeholder = 'section.tex';
+    inputLabel.textContent = `File path in ${project}`;
+    inputValue.placeholder = 'sections/intro.tex';
+    inputValue.value = '';
     inputConfirm.textContent = 'Create file';
   }
   setInputBusy(false);
   inputDialog.showModal();
   inputValue.focus();
+  if (inputValue.value) inputValue.select();
 }
 
 function closeInputDialog() {
@@ -1018,6 +1035,8 @@ projectTree.addEventListener('click', async (event) => {
     const { action, project, file } = actionButton.dataset;
     if (action === 'new-file') openInputDialog({ mode: 'file', project });
     else if (action === 'upload-file') chooseUploadFile(project);
+    else if (action === 'rename-project') openInputDialog({ mode: 'rename-project', project });
+    else if (action === 'rename-file') openInputDialog({ mode: 'rename-file', project, file });
     else if (action === 'delete-project') openDeleteProjectDialog(project);
     else if (action === 'delete-file') openDeleteFileDialog(project, file);
     return;
@@ -1065,7 +1084,7 @@ inputForm.addEventListener('submit', async (event) => {
   if (!inputTarget || inputBusy) return;
   const raw = inputValue.value.trim();
   if (!raw) {
-    showDialogError(inputError, inputTarget.mode === 'project' ? 'Enter a project name.' : 'Enter a file name.');
+    showDialogError(inputError, inputTarget.mode.includes('project') ? 'Enter a project name.' : 'Enter a file name.');
     inputValue.focus();
     return;
   }
@@ -1075,7 +1094,12 @@ inputForm.addEventListener('submit', async (event) => {
   if (target.mode === 'file' && !fileExt(name)) name += '.tex';
   showDialogError(inputError, '');
   setInputBusy(true);
-  setStatus(target.mode === 'project' ? 'Creating project...' : 'Creating file...', 'busy');
+  const busyLabel = target.mode === 'project'
+    ? 'Creating project...'
+    : target.mode === 'file'
+      ? 'Creating file...'
+      : 'Renaming...';
+  setStatus(busyLabel, 'busy');
 
   try {
     if (target.mode === 'project') {
@@ -1084,15 +1108,27 @@ inputForm.addEventListener('submit', async (event) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name }),
       });
-    } else {
+    } else if (target.mode === 'file') {
       await request(`/api/project?project=${encodeURIComponent(target.project)}&file=${encodeURIComponent(name)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ source: '' }),
       });
+    } else if (target.mode === 'rename-project') {
+      await request('/api/rename', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project: target.project, newName: name }),
+      });
+    } else if (target.mode === 'rename-file') {
+      await request('/api/rename', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project: target.project, file: target.file, newFile: name }),
+      });
     }
   } catch (error) {
-    setStatus('Create failed', 'error');
+    setStatus(target.mode.startsWith('rename') ? 'Rename failed' : 'Create failed', 'error');
     setOutput(error.message);
     showDialogError(inputError, error.message);
     setInputBusy(false);
@@ -1101,6 +1137,25 @@ inputForm.addEventListener('submit', async (event) => {
 
   closeInputDialog();
   setInputBusy(false);
+  if (target.mode === 'rename-project') {
+    if (expandedProjects.has(target.project)) {
+      expandedProjects.delete(target.project);
+      expandedProjects.add(name);
+    }
+    const wasActive = currentProject === target.project;
+    if (wasActive) currentProject = name;
+    await loadProjects();
+    if (wasActive) await loadProject(name, currentFile);
+    else setStatus('Ready');
+    return;
+  }
+  if (target.mode === 'rename-file') {
+    const wasActive = currentProject === target.project && currentFile === target.file;
+    await loadProjects();
+    if (wasActive) await loadProject(target.project, name);
+    else setStatus('Ready');
+    return;
+  }
   await finishTreeChange(
     target.mode === 'project'
       ? { project: name, file: 'main.tex' }
