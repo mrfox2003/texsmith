@@ -485,6 +485,16 @@ export function createUiServer({
     const { pathname } = url;
     const method = req.method ?? 'GET';
 
+    if (method === 'GET' && pathname === '/vendor/codemirror.mjs') {
+      const filePath = path.join(resolvedUiDir, 'vendor', 'codemirror.mjs');
+      if (!existsSync(filePath)) {
+        sendJson(res, 503, { ok: false, error: 'Editor bundle is missing. Run npm run build:editor.' });
+        return;
+      }
+      sendFile(res, filePath, 'text/javascript; charset=utf-8');
+      return;
+    }
+
     if (method === 'GET' && VENDOR_FILES.has(pathname)) {
       const entry = VENDOR_FILES.get(pathname);
       const filePath = path.join(resolvedPdfjsDir, entry.file);

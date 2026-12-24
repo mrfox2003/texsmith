@@ -102,6 +102,16 @@ test('serves PDF.js vendor modules locally', async (t) => {
   }
 });
 
+test('serves CodeMirror vendor bundle locally', async (t) => {
+  const { projectDir, env } = createFixture(t);
+  const baseUrl = await startServer(t, { projectDir, env });
+
+  const response = await fetch(`${baseUrl}/vendor/codemirror.mjs`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type'), /text\/javascript/);
+  assert.ok((await response.text()).length > 10_000);
+});
+
 test('reports a missing PDF.js dependency', async (t) => {
   const { projectDir, env } = createFixture(t);
   const emptyPdfjsDir = mkdtempSync(path.join(tmpdir(), 'texsmith-empty-pdfjs-'));
