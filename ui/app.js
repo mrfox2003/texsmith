@@ -1,4 +1,5 @@
-const editor = document.querySelector('#editor');
+const editorHost = document.querySelector('#editor-host');
+let editorApi = null;
 const statusEl = document.querySelector('#status');
 const dirtyIndicator = document.querySelector('#dirty-indicator');
 const saveButton = document.querySelector('#save-button');
@@ -140,6 +141,7 @@ function renderDiagnostics(items = []) {
     empty.className = 'issues-empty';
     empty.textContent = 'No errors or warnings.';
     issuesList.replaceChildren(empty);
+    syncEditorDiagnostics();
     return;
   }
 
@@ -175,20 +177,48 @@ function renderDiagnostics(items = []) {
       return row;
     }),
   );
+  syncEditorDiagnostics();
+}
+
+function getEditorValue() {
+  return editorApi ? editorApi.getValue() : '';
+}
+
+function setEditorValue(nextValue = '') {
+  editorApi?.setValue(nextValue);
+}
+
+function focusEditor() {
+  editorApi?.focus();
+}
+
+function syncEditorDiagnostics() {
+  editorApi?.setDiagnosticsForFile(currentDiagnostics, currentFile);
+}
+
+async function initEditor() {
+  const { createLatexEditor } = await import('/vendor/codemirror.mjs');
+  editorApi = createLatexEditor(editorHost, {
+    value: '',
+    onChange: () => {
+      setDirty(true);
+      setStatus('Unsaved changes');
+    },
+    onSave: () => {
+      if (!unsavedDialog.open && !inputDialog.open && !confirmDialog.open) {
+        saveFileOnly();
+      }
+    },
+    onCompile: () => {
+      if (!unsavedDialog.open && !inputDialog.open && !confirmDialog.open) {
+        compileProject();
+      }
+    },
+  });
 }
 
 function jumpToEditorLine(lineNumber) {
-  const targetLine = Math.max(1, Number(lineNumber) || 1);
-  const lines = editor.value.split('\n');
-  let start = 0;
-  for (let i = 0; i < targetLine - 1 && i < lines.length; i += 1) {
-    start += lines[i].length + 1;
-  }
-  const lineLength = lines[Math.min(targetLine - 1, lines.length - 1)]?.length ?? 0;
-  editor.focus();
-  editor.setSelectionRange(start, start + lineLength);
-  const lineHeight = parseFloat(getComputedStyle(editor).lineHeight) || 21;
-  editor.scrollTop = Math.max(0, (targetLine - 4) * lineHeight);
+  editorApi?.jumpToLine(lineNumber);
 }
 
 function setBusy(isBusy) {
@@ -618,7 +648,7 @@ async function loadProject(projectName, fileName = 'main.tex') {
     const isProjectChange = !currentProject || data.name !== currentProject;
     if (isProjectChange) showPdf(false);
     setActiveDocument(data);
-    editor.value = data.source;
+    setEditorValue(data.source);
     setDirty(false);
     setOutput('Ready.');
     renderDiagnostics([]);
@@ -629,7 +659,7 @@ async function loadProject(projectName, fileName = 'main.tex') {
       pendingJumpLine = null;
       jumpToEditorLine(lineToJump);
     } else {
-      editor.focus();
+      focusEditor();
     }
 
     if (isProjectChange && data.hasPdf) {
@@ -669,7 +699,7 @@ async function saveCurrentSource() {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        source: editor.value,
+        source: getEditorValue(),
         expectedMtimeMs: currentFileMtimeMs,
       }),
     },
@@ -894,7 +924,7 @@ async function savePdf() {
     const data = await request('/api/compile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project: currentProject, file: currentFile, source: editor.value }),
+      body: JSON.stringify({ project: currentProject, file: currentFile, source: getEditorValue() }),
     });
     setDirty(false);
     setOutput(data.output || (data.ok ? 'Compiled successfully.' : 'Compilation failed.'));
@@ -943,7 +973,7 @@ async function compileProject() {
     const data = await request('/api/compile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project: currentProject, file: currentFile, source: editor.value }),
+      body: JSON.stringify({ project: currentProject, file: currentFile, source: getEditorValue() }),
     });
     setDirty(false);
     setOutput(data.output || (data.ok ? 'Compiled successfully.' : 'Compilation failed.'));
@@ -966,18 +996,6 @@ async function compileProject() {
     setBusy(false);
   }
 }
-
-editor.addEventListener('input', () => {
-  setDirty(true);
-  setStatus('Unsaved changes');
-});
-
-editor.addEventListener('keydown', (event) => {
-  if (event.key !== 'Tab' || event.shiftKey) return;
-  event.preventDefault();
-  editor.setRangeText('  ', editor.selectionStart, editor.selectionEnd, 'end');
-  editor.dispatchEvent(new Event('input', { bubbles: true }));
-});
 
 async function saveFileOnly() {
   if (!currentProject || saving || compiling) return;
@@ -1119,7 +1137,7 @@ refreshProjectsButton.addEventListener('click', async () => {
     const latest = await request(`/api/project?${params}`);
     const changedOnDisk = latest.mtimeMs !== null && currentFileMtimeMs !== null
       ? Math.abs(latest.mtimeMs - currentFileMtimeMs) > 1
-      : latest.source !== editor.value;
+      : latest.source !== getEditorValue();
 
     if (!changedOnDisk) {
       setStatus('Ready');
@@ -1127,7 +1145,7 @@ refreshProjectsButton.addEventListener('click', async () => {
     }
 
     if (!dirty) {
-      editor.value = latest.source;
+      setEditorValue(latest.source);
       currentFileMtimeMs = latest.mtimeMs ?? null;
       setStatus('Reloaded', 'success');
       return;
@@ -1355,6 +1373,7 @@ window.addEventListener('beforeunload', (event) => {
 
 async function init() {
   try {
+    await initEditor();
     await loadProjects();
   } catch (error) {
     setStatus('Load failed', 'error');

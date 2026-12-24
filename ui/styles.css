@@ -444,6 +444,18 @@ textarea {
   color: var(--warning);
 }
 
+.editor-host {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.editor-host .cm-editor {
+  height: 100%;
+}
+
 .editor {
   flex: 1;
   width: 100%;
