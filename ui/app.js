@@ -791,6 +791,9 @@ function appendFolderNodes(container, projectName, node, prefix = '', depth = 0,
     const key = `${projectName}/${folderPath}`;
     const expanded = expandedFolders.has(key);
 
+    const folderRow = document.createElement('div');
+    folderRow.className = 'tree-folder-row';
+
     const folderButton = document.createElement('button');
     folderButton.type = 'button';
     folderButton.className = 'tree-folder-button';
@@ -803,7 +806,16 @@ function appendFolderNodes(container, projectName, node, prefix = '', depth = 0,
     label.className = 'tree-folder-name';
     label.textContent = folderName;
     folderButton.appendChild(label);
-    container.appendChild(folderButton);
+    folderRow.appendChild(folderButton);
+
+    const folderActions = document.createElement('div');
+    folderActions.className = 'tree-folder-actions';
+    folderActions.append(
+      createTreeAction({ action: 'rename-folder', project: projectName, file: folderPath, label: `Rename folder ${folderPath}`, icon: TREE_ICONS.rename }),
+      createTreeAction({ action: 'delete-folder', project: projectName, file: folderPath, label: `Delete folder ${folderPath}`, icon: TREE_ICONS.trash, danger: true }),
+    );
+    folderRow.appendChild(folderActions);
+    container.appendChild(folderRow);
 
     if (expanded) {
       appendFolderNodes(container, projectName, node.folders.get(folderName), folderPath, depth + 1, texCount);
@@ -1094,6 +1106,12 @@ function openInputDialog({ mode, project = '', file = '' }) {
     inputValue.placeholder = file;
     inputValue.value = file;
     inputConfirm.textContent = 'Rename';
+  } else if (mode === 'rename-folder') {
+    inputTitle.textContent = 'Rename or move folder';
+    inputLabel.textContent = `New folder path in ${project}`;
+    inputValue.placeholder = file;
+    inputValue.value = file;
+    inputConfirm.textContent = 'Rename';
   } else {
     inputTitle.textContent = 'New file';
     inputLabel.textContent = `File path in ${project}`;
@@ -1118,6 +1136,19 @@ function openDeleteProjectDialog(project) {
   confirmTitle.textContent = 'Delete project';
   confirmMessage.textContent = `Delete "${project}" and all its files, including build output? This cannot be undone.${warning}`;
   confirmDelete.textContent = 'Delete project';
+  showDialogError(confirmError, '');
+  setConfirmBusy(false);
+  confirmDialog.showModal();
+  confirmCancel.focus();
+}
+
+function openDeleteFolderDialog(project, folder) {
+  confirmTarget = { type: 'folder', project, folder };
+  const insideActive = project === currentProject && currentFile.startsWith(`${folder}/`);
+  const warning = insideActive && dirty ? ' Unsaved changes in the current file will be lost.' : '';
+  confirmTitle.textContent = 'Delete folder';
+  confirmMessage.textContent = `Delete folder "${folder}" and all files inside it from "${project}"? This cannot be undone.${warning}`;
+  confirmDelete.textContent = 'Delete folder';
   showDialogError(confirmError, '');
   setConfirmBusy(false);
   confirmDialog.showModal();
@@ -1163,9 +1194,19 @@ async function finishTreeChange(target) {
 async function finishDelete(target) {
   const deletedActiveProject = target.type === 'project' && target.project === currentProject;
   const deletedActiveFile = target.type === 'file' && target.project === currentProject && target.file === currentFile;
+  const deletedActiveFolder = target.type === 'folder' && target.project === currentProject && currentFile.startsWith(`${target.folder}/`);
 
   if (target.type === 'project') expandedProjects.delete(target.project);
-  if (deletedActiveProject || deletedActiveFile) setDirty(false);
+  if (target.type === 'folder') {
+    const prefix = `${target.project}/${target.folder}`;
+    for (const key of [...expandedFolders]) {
+      if (key === prefix || key.startsWith(`${prefix}/`)) expandedFolders.delete(key);
+    }
+    if (target.project === currentProject) {
+      openTabs = openTabs.filter((file) => !file.startsWith(`${target.folder}/`));
+    }
+  }
+  if (deletedActiveProject || deletedActiveFile || deletedActiveFolder) setDirty(false);
 
   try {
     await loadProjects();
@@ -1183,9 +1224,11 @@ async function finishDelete(target) {
   if (target.type === 'file' && target.project === currentProject) {
     openTabs = openTabs.filter((file) => file !== target.file);
   }
-  if (deletedActiveFile) {
+  if (deletedActiveFile || deletedActiveFolder) {
     const project = projects.find((item) => item.name === target.project);
-    const nextFile = project?.files.includes('main.tex') ? 'main.tex' : project?.files[0];
+    const nextFile = project?.files.includes('main.tex')
+      ? 'main.tex'
+      : project?.files.find((f) => f.endsWith('.tex')) || project?.files[0];
     await loadProject(target.project, nextFile || 'main.tex');
     return;
   }
@@ -1473,8 +1516,10 @@ projectTree.addEventListener('click', async (event) => {
     else if (action === 'upload-file') chooseUploadFile(project);
     else if (action === 'rename-project') openInputDialog({ mode: 'rename-project', project });
     else if (action === 'rename-file') openInputDialog({ mode: 'rename-file', project, file });
+    else if (action === 'rename-folder') openInputDialog({ mode: 'rename-folder', project, file });
     else if (action === 'delete-project') openDeleteProjectDialog(project);
     else if (action === 'delete-file') openDeleteFileDialog(project, file);
+    else if (action === 'delete-folder') openDeleteFolderDialog(project, file);
     return;
   }
 
@@ -1710,6 +1755,12 @@ inputForm.addEventListener('submit', async (event) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ project: target.project, file: target.file, newFile: name }),
       });
+    } else if (target.mode === 'rename-folder') {
+      await request('/api/rename-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project: target.project, folder: target.file, newFolder: name }),
+      });
     }
   } catch (error) {
     setStatus(target.mode.startsWith('rename') ? 'Rename failed' : 'Create failed', 'error');
@@ -1746,6 +1797,33 @@ inputForm.addEventListener('submit', async (event) => {
     }
     return;
   }
+  if (target.mode === 'rename-folder') {
+    const oldPrefix = `${target.file}/`;
+    const newPrefix = `${name}/`;
+    const wasInside = currentProject === target.project && currentFile.startsWith(oldPrefix);
+    const nextCurrentFile = wasInside ? newPrefix + currentFile.slice(oldPrefix.length) : currentFile;
+    if (currentProject === target.project) {
+      openTabs = openTabs.map((f) => (f.startsWith(oldPrefix) ? newPrefix + f.slice(oldPrefix.length) : f));
+    }
+    const oldKey = `${target.project}/${target.file}`;
+    const newKey = `${target.project}/${name}`;
+    for (const key of [...expandedFolders]) {
+      if (key === oldKey) {
+        expandedFolders.delete(key);
+        expandedFolders.add(newKey);
+      } else if (key.startsWith(`${oldKey}/`)) {
+        expandedFolders.delete(key);
+        expandedFolders.add(newKey + key.slice(oldKey.length));
+      }
+    }
+    await loadProjects();
+    if (wasInside) await loadProject(target.project, nextCurrentFile);
+    else {
+      renderFileTabs();
+      setStatus('Ready');
+    }
+    return;
+  }
   await finishTreeChange(
     target.mode === 'project'
       ? { project: name, file: 'main.tex' }
@@ -1766,9 +1844,14 @@ confirmDelete.addEventListener('click', async () => {
   setStatus(target.type === 'project' ? 'Deleting project...' : 'Deleting file...', 'busy');
 
   try {
-    const params = new URLSearchParams({ project: target.project });
-    if (target.type === 'file') params.set('file', target.file);
-    await request(`/api/project?${params}`, { method: 'DELETE' });
+    if (target.type === 'folder') {
+      const params = new URLSearchParams({ project: target.project, folder: target.folder });
+      await request(`/api/folder?${params}`, { method: 'DELETE' });
+    } else {
+      const params = new URLSearchParams({ project: target.project });
+      if (target.type === 'file') params.set('file', target.file);
+      await request(`/api/project?${params}`, { method: 'DELETE' });
+    }
   } catch (error) {
     setStatus('Delete failed', 'error');
     setOutput(error.message);

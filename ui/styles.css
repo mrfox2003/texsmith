@@ -790,12 +790,39 @@ textarea {
   flex: 0 0 auto;
 }
 
+.tree-folder-row {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+  border-radius: 5px;
+  margin: 0 4px;
+}
+
+.tree-folder-row:hover {
+  background: var(--surface-hover);
+}
+
+.tree-folder-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex: 0 0 auto;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.tree-folder-row:hover .tree-folder-actions,
+.tree-folder-row:focus-within .tree-folder-actions {
+  opacity: 1;
+}
+
 .tree-folder-button {
   display: flex;
   align-items: center;
   gap: 4px;
-  width: 100%;
-  padding: 4px 8px 4px 24px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 4px 4px 20px;
   border: 0;
   background: transparent;
   color: var(--muted);
