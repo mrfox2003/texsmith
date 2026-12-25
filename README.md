@@ -1,8 +1,19 @@
+![TeXsmith — Offline LaTeX studio](docs/banner.png)
+
 # TeXsmith
 
 **Offline LaTeX studio for Windows & Linux — write, compile, and preview PDFs on your own machine with SyncTeX, live diagnostics, and zero cloud setup.**
 
 TeXsmith combines `texbuild` (a direct multi-pass LaTeX CLI runner around TeX Live / MiKTeX), a local-only editor powered by CodeMirror 6 and PDF.js, and a native Tauri desktop app that bundles Node.js for zero-setup launch. Nothing is hosted or exposed beyond `127.0.0.1`.
+
+---
+
+## Screenshots
+
+| Dark Theme | Light Theme |
+| :---: | :---: |
+| ![TeXsmith editor and PDF preview (Dark)](docs/screenshots/editor-dark.png) | ![TeXsmith editor and PDF preview (Light)](docs/screenshots/editor-light.png) |
+| ![About TeXsmith (Dark)](docs/screenshots/about-dark.png) | ![About TeXsmith (Light)](docs/screenshots/about-light.png) |
 
 ---
 
