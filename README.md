@@ -1,8 +1,8 @@
 # TeXsmith
 
-**Local-first LaTeX studio for offline authoring — on desktop (Windows & Linux) and in your browser.**
+**Offline LaTeX studio for Windows & Linux — write, compile, and preview PDFs on your own machine with SyncTeX, live diagnostics, and zero cloud setup.**
 
-TeXsmith combines `texbuild` (a CLI wrapper around `latexmk` + TeX Live / MiKTeX), a local-only editor powered by CodeMirror 6 and PDF.js, and a native Tauri desktop app that bundles Node.js for zero-setup launch. Nothing is hosted or exposed beyond `127.0.0.1`.
+TeXsmith combines `texbuild` (a direct multi-pass LaTeX CLI runner around TeX Live / MiKTeX), a local-only editor powered by CodeMirror 6 and PDF.js, and a native Tauri desktop app that bundles Node.js for zero-setup launch. Nothing is hosted or exposed beyond `127.0.0.1`.
 
 ---
 
@@ -12,26 +12,25 @@ TeXsmith combines `texbuild` (a CLI wrapper around `latexmk` + TeX Live / MiKTeX
 Download the latest prebuilt artifact (`texsmith-v<version>-windows` or `texsmith-v<version>-linux`) from [GitHub Actions](https://github.com/mrfox2003/texsmith/actions) or [Releases](https://github.com/mrfox2003/texsmith/releases):
 
 - **Windows:** Run the NSIS setup `.exe`.
-  - On first launch, if `latexmk` or `pdflatex` is missing, TeXsmith opens the **Set up LaTeX compiler** wizard with a one-click **Install automatically** button that:
-    1. Installs **MiKTeX** via `winget`
-    2. Installs **Strawberry Perl** (required for `latexmk`) via `winget`
-    3. Enables MiKTeX silent on-the-fly package & font installation (`AutoInstall=1`)
-    4. Installs the **`latexmk`** package inside MiKTeX
+  - On first launch, if `pdflatex` is missing, TeXsmith opens the **Set up LaTeX compiler** wizard with a one-click **Install automatically** button that:
+    1. Installs **MiKTeX** via `winget` (no `latexmk` or Strawberry Perl required)
+    2. Enables MiKTeX silent on-the-fly package & font installation (`AutoInstall=1`)
   - Streams live progress, then prompts you to close and reopen TeXsmith so Windows loads the updated `PATH`.
   - Saved projects live in `Documents\TeXsmith\projects` (automatically follows OneDrive redirection).
-  - Uninstalling prompts explicitly before deleting `Documents\TeXsmith` (defaults to **No**).
+  - Upgrading safely stops any running `node-runtime.exe` process before replacing files.
+  - Uninstalling prompts explicitly before deleting `Documents\TeXsmith` or MiKTeX (both default to **No**).
 - **Linux:** Install the `.deb` package (requires WebKitGTK runtime libraries).
-  - Install TeX Live once on Ubuntu/Debian (includes fonts, BibTeX, science/algorithm packages, IEEE/ACM publisher classes, XeLaTeX, LuaLaTeX, and `latexmk`):
+  - Install TeX Live once on Ubuntu/Debian (includes fonts, BibTeX/Biber, science/algorithm packages, IEEE/ACM publisher classes, XeLaTeX, and LuaLaTeX):
 
 ```bash
-sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-science texlive-publishers texlive-bibtex-extra texlive-lang-english texlive-xetex texlive-luatex latexmk
+sudo apt install -y texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-pictures texlive-science texlive-publishers texlive-bibtex-extra texlive-lang-english texlive-xetex texlive-luatex
 ```
 
 > After installing TeX once, everything works completely offline.
 
 ### Option 2: Run from Source (Local Browser UI)
 
-Requirements: Node.js 20+ and TeX Live / MiKTeX (`latexmk` + `pdflatex`/`xelatex`/`lualatex`).
+Requirements: Node.js 20+ and TeX Live / MiKTeX (`pdflatex`/`xelatex`/`lualatex`).
 
 ```bash
 npm install
@@ -48,11 +47,18 @@ npm run ui
   - Single-row `38px` topbar with compact logo, menus, live version & active file title (`TeXsmith v<version> · <project> — <file>`), icon-only **Editor / Split / PDF** layout switcher, **Force restart app**, and theme toggle.
   - Integrated drag-to-move, double-click-to-maximize, and flush **Minimize / Maximize / Close** window controls inside the desktop app (hidden automatically in browser mode).
 - **Top menu bar:** `File · Edit · Insert · View · Format · Help · About`
-  - **Help** includes Keyboard shortcuts, Compiler & engines, **Troubleshooting & FAQ**, and **Report a bug / Contribute…**.
-  - **About** sits directly in the topbar with version info, developer links, and a manual **Check for updates** button (checks GitHub Releases only when clicked).
+  - **Help** includes Keyboard shortcuts, Compiler & engines, **Dependencies…**, **Troubleshooting & FAQ**, and **Report a bug / Contribute…**.
+  - **About** sits directly in the topbar with version info, developer links (opening safely in your default browser from the desktop app), and a manual **Check for updates** button.
 - **First-run LaTeX setup wizard:**
-  - 2×2 status pill grid for `latexmk`, `pdfLaTeX`, `XeLaTeX`, and `LuaLaTeX`.
-  - One-click Windows install with animated progress bar, live streaming `winget` output, step counter (`1/4`–`4/4`), inline **Copy** button, and clear post-install restart banner.
+  - Status pills for `pdfLaTeX`, `XeLaTeX`, `LuaLaTeX`, `BibTeX`, `Biber`, and `SyncTeX`.
+  - One-click Windows MiKTeX install with animated progress bar, live streaming `winget` output, step counter (`1/2`–`2/2`), inline **Copy** button, and clear post-install restart banner.
+- **Built-in Dependencies manager (`Help → Dependencies…`):**
+  - Shows installed vs. missing status for engines/tools (`pdfLaTeX`, `XeLaTeX`, `LuaLaTeX`, `BibTeX`, `Biber`, `SyncTeX`).
+  - On Windows with MiKTeX, lets you install, reinstall, or remove MiKTeX itself and common packages (`biber`, `biblatex`, `fontawesome5`, `ieeetran`, `acmart`, `algorithms`, `moderncv`, `pgf`).
+  - Automatically syncs the MiKTeX package database if a package is unknown and refreshes the FNDB (`initexmf --update-fndb`) after install so status updates immediately without restarting.
+- **Signed OTA auto-updates (Desktop App):**
+  - Quietly checks GitHub Releases on startup and prompts with **Update now / Later** when a newer stable version is available.
+  - Uses strict semver comparison (never downgrades test builds), skips draft/prerelease builds, avoids interrupting open dialogs or active compiles, and warns if you have unsaved changes before restarting.
 - **Multi-project & folder workspace:**
   - Create blank projects (`+`), upload entire local folders preserving nested subfolders, or import `.zip` archives (`File → Import ZIP archive…`, 25 MB compressed / 50 MB uncompressed cap).
   - Supports text files (`.tex`, `.bib`, `.sty`, `.cls`, `.bst`, `.def`, `.cfg`, `.txt`, `.md`, `.csv`, `.json`) and binary assets (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.pdf`, `.eps`).
@@ -69,8 +75,8 @@ npm run ui
   - Editable page input, **Fit Width** / **Fit Page** presets, `Ctrl/Cmd+scroll` zoom, and `ResizeObserver` auto-refit.
   - Bidirectional **SyncTeX** (`→` / `←` buttons on the center divider, plus double-click anywhere on a PDF page to jump to source).
 - **Live compile output, Issues & copy tools:**
-  - Streams `latexmk` / compiler output live while building (`GET /api/compile/status`) with an elapsed timer.
-  - Runs `latexmk` with **`-f`** so multi-pass builds (Table of Contents, List of Figures, BibTeX citations) complete even with non-fatal errors.
+  - Streams compiler output live while building (`GET /api/compile/status`) with an elapsed timer.
+  - Runs a **direct multi-pass Node runner** (`pdflatex` / `xelatex` / `lualatex` + `bibtex` / `biber`, up to 3 passes) so Table of Contents, List of Figures, and citations complete cleanly without `latexmk` or Strawberry Perl.
   - Shows a green **`Compiled`** pill whenever a PDF is produced; errors and warnings remain inspectable in the **Issues** tab.
   - One-click **`Copy issues`** and **`Copy output`** buttons inside the drawer.
   - OS-aware missing-package hints (MiKTeX / TeX Live Manager on Windows, `apt` on Linux) and inline hints for pasted Unicode subscripts/symbols (`U+XXXX`).
@@ -125,8 +131,8 @@ npm run build:app  # bundle Node runtime + build native installers
 ```
 
 - **Linux:** produces `.deb`.
-- **Windows:** produces NSIS setup `.exe` (with custom icon and optional projects-deletion prompt on uninstall).
-- **CI:** `.github/workflows/build.yml` verifies version sync, runs tests on Linux, and builds both native installers on `ubuntu-22.04` and `windows-latest`, uploading versioned artifacts (`texsmith-v<version>-linux` and `texsmith-v<version>-windows`).
+- **Windows:** produces NSIS setup `.exe` (with custom icon, upgrade process cleanup, and optional projects/MiKTeX removal prompts on uninstall).
+- **CI & Releases:** `.github/workflows/build.yml` verifies version sync, runs tests on Linux, builds both native installers on `ubuntu-22.04` and `windows-latest`, and on `v*` tag pushes publishes a GitHub Release with the `.exe`, `.exe.sig`, `.deb`, and signed updater manifest `latest.json` (`node-runtime.exe` is excluded from release assets).
 
 ### Versioning (Single Source of Truth)
 
@@ -169,7 +175,7 @@ npm run version:check
 ## Troubleshooting
 
 - **App fails to open on Windows:** Check `%TEMP%\texsmith-startup.log` (fatal startup errors also show a native error dialog).
-- **`latexmk` or `pdflatex` not found:** Use the first-run setup dialog, then close and reopen TeXsmith so it picks up the new `PATH`. On Basic MiKTeX, run `miktex packages install latexmk` if only `latexmk` is missing.
+- **Compiler or packages not found:** Use the first-run setup dialog or **Help → Dependencies…**, then close and reopen TeXsmith if you just installed MiKTeX so it picks up the new `PATH`.
 - **Unicode character error (e.g. `U+2090`):** Switch engine to **XeLaTeX** / **LuaLaTeX**, or replace pasted Unicode subscripts with LaTeX math (e.g. `$T_{\mathrm{max}}$`).
 - **`"So far, you have not checked for MiKTeX updates"`:** Harmless MiKTeX notice; open **MiKTeX Console → Updates → Check for updates** once to clear it.
 - **More help:** Open **Help → Troubleshooting & FAQ** inside the app.
@@ -180,8 +186,9 @@ npm run version:check
 
 - Bound exclusively to `127.0.0.1` (local-only tool).
 - Shell escape is disabled on every compiler engine (`-no-shell-escape` and `shell_escape=f`).
-- `latexmk` runs in `nonstopmode` with `-f` so non-fatal issues still produce complete multi-pass PDFs while surfacing diagnostics in **Issues**.
+- Compiles run directly in `nonstopmode` (up to 3 passes with automatic `bibtex`/`biber` detection) so non-fatal issues still produce complete multi-pass PDFs while surfacing diagnostics in **Issues**.
 - Compile lock prevents concurrent builds/mutations; hung compiles are terminated as a process tree on timeout (`taskkill` with `windowsHide` / `CREATE_NO_WINDOW` on Windows, process group kill on Unix).
+- Signed OTA updater verifies release signatures with Tauri's embedded public key before installing.
 - Strict path-traversal, dotfile, `build/`, symlink, and size protections across file, folder, asset, and pure-JS ZIP import (`fflate`) routes.
 - Atomic temp-file-and-rename writes for text files; exclusive `wx` creation for new files and assets.
 - `projects/`, `node_modules/`, `ui/vendor/`, `src-tauri/binaries/`, and `src-tauri/target/` are git-ignored.
@@ -194,7 +201,7 @@ npm run version:check
 npm test
 ```
 
-Runs 56 automated tests covering diagnostics parsing (including Windows/Linux hints), `texbuild` CLI (`--json`, `--engine`, `--entry`, `--clean`), version endpoint, install status, and the local UI server API (uses fake `latexmk`/`synctex`/engine binaries so tests run without TeX Live).
+Runs 57 automated tests covering diagnostics parsing (including Windows/Linux hints), `texbuild` CLI (`--json`, `--engine`, `--entry`, `--clean`, direct multi-pass BibTeX reruns), version endpoint, install status, dependencies API, and the local UI server API (uses fake `synctex`/engine/bibliography binaries so tests run without TeX Live).
 
 ---
 
